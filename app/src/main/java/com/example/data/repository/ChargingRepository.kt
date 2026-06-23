@@ -1,0 +1,77 @@
+package com.example.data.repository
+
+import com.example.data.model.chargemate.ChargingStation
+import com.example.data.model.chargemate.ChargingBooking
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Interface representing the repository layer for the ChargeMate application.
+ * Declares all the required interactions with charging stations and booking transactions.
+ */
+interface ChargingRepository {
+    /**
+     * Observable stream of all charging stations.
+     */
+    val stations: StateFlow<List<ChargingStation>>
+
+    /**
+     * Observable stream of all charging bookings.
+     */
+    val bookings: StateFlow<List<ChargingBooking>>
+
+    /**
+     * Returns the full list of currently available charging stations.
+     */
+    fun getChargingStations(): List<ChargingStation>
+
+    /**
+     * Retrieve a specific charging station by ID.
+     */
+    fun getStationById(id: String): ChargingStation?
+
+    /**
+     * Add a brand new charging station to the memory store.
+     */
+    fun addChargingStation(station: ChargingStation)
+
+    /**
+     * Create a new charging station with default values and add it to the memory store.
+     */
+    fun registerNewChargingStation(
+        hostId: String,
+        stationName: String,
+        address: String,
+        pricePerHour: Double,
+        isAvailable: Boolean = true
+    ): ChargingStation
+
+    /**
+     * Update the price per hour of an existing charging station.
+     */
+    fun updatePricePerHour(stationId: String, newPrice: Double): Boolean
+
+    /**
+     * Create a brand new booking request for an EV driver.
+     */
+    fun createChargingBooking(
+        driverId: String,
+        stationId: String,
+        selectedHours: Double,
+        pricePerHour: Double
+    ): ChargingBooking
+
+    /**
+     * Allows hosts to update the booking status (e.g. APPROVED, COMPLETED, CANCELLED).
+     */
+    fun updateBookingStatus(bookingId: String, newStatus: String): Boolean
+
+    /**
+     * Clear all current cached data representing server reset.
+     */
+    fun clearAllData()
+
+    /**
+     * Seed initial mock data representing loaded items from the backend server.
+     */
+    fun seedServerData()
+}
