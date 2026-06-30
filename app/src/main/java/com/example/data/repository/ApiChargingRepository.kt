@@ -2,16 +2,23 @@ package com.example.data.repository
 
 import com.example.data.model.chargemate.ChargingStation
 import com.example.data.model.chargemate.ChargingBooking
+import com.example.data.network.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 /**
- * Placeholder implementation of ChargingRepository that would connect with real backend REST APIs / web services.
- * Currently serves as a stub implementation supporting the interface design.
+ * Fully functional implementation of ChargingRepository that connects to the
+ * backend REST APIs (mock-server) using Retrofit and logs network transactions.
  */
 class ApiChargingRepository : ChargingRepository {
+
+    companion object {
+        val instance: ApiChargingRepository = ApiChargingRepository()
+    }
+
+    var authToken: String = ""
 
     private val _stations = MutableStateFlow<List<ChargingStation>>(emptyList())
     override val stations: StateFlow<List<ChargingStation>> = _stations.asStateFlow()
@@ -20,7 +27,6 @@ class ApiChargingRepository : ChargingRepository {
     override val bookings: StateFlow<List<ChargingBooking>> = _bookings.asStateFlow()
 
     override fun getChargingStations(): List<ChargingStation> {
-        // Real API implementation would deliver live cached/fresh items
         return _stations.value
     }
 
@@ -39,29 +45,80 @@ class ApiChargingRepository : ChargingRepository {
         stationName: String,
         address: String,
         pricePerHour: Double,
-        isAvailable: Boolean
+        isAvailable: Boolean,
+        chargerType: String,
+        powerKw: Double
     ): ChargingStation {
-        val newStation = ChargingStation(
-            id = "station_api_${UUID.randomUUID().toString().take(6)}",
-            hostId = hostId,
-            stationName = stationName,
-            address = address,
-            pricePerHour = pricePerHour,
-            isAvailable = isAvailable
-        )
-        addChargingStation(newStation)
-        return newStation
+        android.util.Log.d("ApiChargingRepository", "registerNewChargingStation called: $stationName")
+        return kotlinx.coroutines.runBlocking {
+            try {
+                val response = NetworkClient.apiService.registerStation(
+                    token = "Bearer $authToken",
+                    request = AddStationRequest(
+                        stationName = stationName,
+                        address = address,
+                        pricePerHour = pricePerHour,
+                        isAvailable = isAvailable,
+                        chargerType = chargerType,
+                        powerKw = powerKw
+                    )
+                )
+                if (response.isSuccessful && response.body() != null) {
+                    val apiStation = response.body()!!
+                    val station = ChargingStation(
+                        id = apiStation.id,
+                        hostId = apiStation.hostId,
+                        stationName = apiStation.stationName,
+                        address = apiStation.address,
+                        pricePerHour = apiStation.pricePerHour,
+                        isAvailable = apiStation.isAvailable,
+                        chargerType = apiStation.chargerType ?: chargerType,
+                        powerKw = apiStation.powerKw ?: powerKw
+                    )
+                    addChargingStation(station)
+                    android.util.Log.d("ApiChargingRepository", "Successfully registered station with backend: ${station.id}")
+                    station
+                } else {
+                    android.util.Log.e("ApiChargingRepository", "Register station failed on server: ${response.code()} - falling back locally")
+                    val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerHour, isAvailable, chargerType, powerKw)
+                    addChargingStation(fallback)
+                    fallback
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ApiChargingRepository", "Register station network error - falling back locally", e)
+                val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerHour, isAvailable, chargerType, powerKw)
+                addChargingStation(fallback)
+                fallback
+            }
+        }
     }
 
     override fun updatePricePerHour(stationId: String, newPrice: Double): Boolean {
-        val current = _stations.value.toMutableList()
-        val index = current.indexOfFirst { it.id == stationId }
-        return if (index != -1) {
-            current[index] = current[index].copy(pricePerHour = newPrice)
-            _stations.value = current
-            true
-        } else {
-            false
+        android.util.Log.d("ApiChargingRepository", "updatePricePerHour called: stationId=$stationId, newPrice=$newPrice")
+        return kotlinx.coroutines.runBlocking {
+            try {
+                val response = NetworkClient.apiService.updatePricePerHour(
+                    token = "Bearer $authToken",
+                    stationId = stationId,
+                    request = UpdatePriceRequest(newPrice)
+                )
+                if (response.isSuccessful) {
+                    val current = _stations.value.toMutableList()
+                    val index = current.indexOfFirst { it.id == stationId }
+                    if (index != -1) {
+                        current[index] = current[index].copy(pricePerHour = newPrice)
+                        _stations.value = current
+                    }
+                    android.util.Log.d("ApiChargingRepository", "Successfully updated price for station $stationId on server")
+                    true
+                } else {
+                    android.util.Log.e("ApiChargingRepository", "Update price failed on server: ${response.code()}")
+                    false
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ApiChargingRepository", "Update price network exception", e)
+                false
+            }
         }
     }
 
@@ -71,49 +128,129 @@ class ApiChargingRepository : ChargingRepository {
         selectedHours: Double,
         pricePerHour: Double
     ): ChargingBooking {
-        val newBooking = ChargingBooking(
-            id = "booking_api_${UUID.randomUUID().toString().take(6)}",
-            driverId = driverId,
-            stationId = stationId,
-            selectedHours = selectedHours,
-            pricePerHour = pricePerHour,
-            totalAmount = selectedHours * pricePerHour,
-            bookingStatus = "PENDING"
-        )
-        val current = _bookings.value.toMutableList()
-        current.add(newBooking)
-        _bookings.value = current
-        return newBooking
+        android.util.Log.d("ApiChargingRepository", "createChargingBooking called for station: $stationId")
+        return kotlinx.coroutines.runBlocking {
+            try {
+                val response = NetworkClient.apiService.createBooking(
+                    token = "Bearer $authToken",
+                    request = CreateBookingRequest(stationId, selectedHours, pricePerHour)
+                )
+                if (response.isSuccessful && response.body() != null) {
+                    val apiBooking = response.body()!!
+                    val booking = ChargingBooking(
+                        id = apiBooking.id,
+                        driverId = apiBooking.driverId,
+                        stationId = apiBooking.stationId,
+                        selectedHours = apiBooking.selectedHours,
+                        pricePerHour = apiBooking.pricePerHour,
+                        totalAmount = apiBooking.totalAmount,
+                        bookingStatus = apiBooking.bookingStatus
+                    )
+                    val current = _bookings.value.toMutableList()
+                    current.add(booking)
+                    _bookings.value = current
+                    android.util.Log.d("ApiChargingRepository", "Successfully created booking on server: ${booking.id}")
+                    booking
+                } else {
+                    android.util.Log.e("ApiChargingRepository", "Create booking failed on server: ${response.code()} - falling back locally")
+                    val fallback = ChargingBooking("booking_api_fallback_${UUID.randomUUID().toString().take(6)}", driverId, stationId, selectedHours, pricePerHour, selectedHours * pricePerHour, "PENDING")
+                    val current = _bookings.value.toMutableList()
+                    current.add(fallback)
+                    _bookings.value = current
+                    fallback
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ApiChargingRepository", "Create booking network error - falling back locally", e)
+                val fallback = ChargingBooking("booking_api_fallback_${UUID.randomUUID().toString().take(6)}", driverId, stationId, selectedHours, pricePerHour, selectedHours * pricePerHour, "PENDING")
+                val current = _bookings.value.toMutableList()
+                current.add(fallback)
+                _bookings.value = current
+                fallback
+            }
+        }
     }
 
     override fun updateBookingStatus(bookingId: String, newStatus: String): Boolean {
-        val current = _bookings.value.toMutableList()
-        val index = current.indexOfFirst { it.id == bookingId }
-        return if (index != -1) {
-            current[index] = current[index].copy(bookingStatus = newStatus)
-            _bookings.value = current
-            true
-        } else {
-            false
+        android.util.Log.d("ApiChargingRepository", "updateBookingStatus called: bookingId=$bookingId, status=$newStatus")
+        return kotlinx.coroutines.runBlocking {
+            try {
+                val response = NetworkClient.apiService.updateBookingStatus(
+                    token = "Bearer $authToken",
+                    bookingId = bookingId,
+                    request = UpdateBookingStatusRequest(newStatus)
+                )
+                if (response.isSuccessful) {
+                    val current = _bookings.value.toMutableList()
+                    val index = current.indexOfFirst { it.id == bookingId }
+                    if (index != -1) {
+                        current[index] = current[index].copy(bookingStatus = newStatus)
+                        _bookings.value = current
+                    }
+                    android.util.Log.d("ApiChargingRepository", "Successfully updated booking $bookingId to status $newStatus on server")
+                    true
+                } else {
+                    android.util.Log.e("ApiChargingRepository", "Update booking status failed on server: ${response.code()}")
+                    false
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ApiChargingRepository", "Update booking status network exception", e)
+                false
+            }
         }
     }
 
     override fun clearAllData() {
+        android.util.Log.d("ApiChargingRepository", "clearAllData - clearing caches and session token")
         _stations.value = emptyList()
         _bookings.value = emptyList()
+        authToken = ""
     }
 
     override fun seedServerData() {
-        // Real API would fetch fresh data from a server, for now we match mock initial seed
-        _stations.value = listOf(
-            ChargingStation(
-                id = "station_1",
-                hostId = "host_alice",
-                stationName = "Api Sunnyvale Green Driveway Charge",
-                address = "148 S Sunnyvale Ave, Sunnyvale, CA 94086",
-                pricePerHour = 3.50,
-                isAvailable = true
-            )
-        )
+        android.util.Log.d("ApiChargingRepository", "seedServerData - fetching live data from mock-server...")
+        kotlinx.coroutines.runBlocking {
+            try {
+                val stationsResponse = NetworkClient.apiService.getStations("Bearer $authToken")
+                if (stationsResponse.isSuccessful && stationsResponse.body() != null) {
+                    val apiStations = stationsResponse.body()!!
+                    _stations.value = apiStations.map {
+                        ChargingStation(
+                            id = it.id,
+                            hostId = it.hostId,
+                            stationName = it.stationName,
+                            address = it.address,
+                            pricePerHour = it.pricePerHour,
+                            isAvailable = it.isAvailable,
+                            chargerType = it.chargerType ?: "Type 2",
+                            powerKw = it.powerKw ?: 11.0
+                        )
+                    }
+                    android.util.Log.d("ApiChargingRepository", "Fetched ${apiStations.size} stations successfully from live server")
+                } else {
+                    android.util.Log.e("ApiChargingRepository", "Fetch stations failed on live server: ${stationsResponse.code()}")
+                }
+
+                val bookingsResponse = NetworkClient.apiService.getBookings("Bearer $authToken")
+                if (bookingsResponse.isSuccessful && bookingsResponse.body() != null) {
+                    val apiBookings = bookingsResponse.body()!!
+                    _bookings.value = apiBookings.map {
+                        ChargingBooking(
+                            id = it.id,
+                            driverId = it.driverId,
+                            stationId = it.stationId,
+                            selectedHours = it.selectedHours,
+                            pricePerHour = it.pricePerHour,
+                            totalAmount = it.totalAmount,
+                            bookingStatus = it.bookingStatus
+                        )
+                    }
+                    android.util.Log.d("ApiChargingRepository", "Fetched ${apiBookings.size} bookings successfully from live server")
+                } else {
+                    android.util.Log.e("ApiChargingRepository", "Fetch bookings failed on live server: ${bookingsResponse.code()}")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ApiChargingRepository", "seedServerData network exception", e)
+            }
+        }
     }
 }

@@ -1,0 +1,183 @@
+package com.example.data.network
+
+import com.squareup.moshi.JsonClass
+import retrofit2.Response
+import retrofit2.http.*
+
+// Request DTOs
+@JsonClass(generateAdapter = true)
+data class LoginRequest(
+    val email: String,
+    val password: String,
+    val role: String
+)
+
+@JsonClass(generateAdapter = true)
+data class AddStationRequest(
+    val stationName: String,
+    val address: String,
+    val pricePerHour: Double,
+    val isAvailable: Boolean,
+    val chargerType: String? = null,
+    val powerKw: Double? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class UpdatePriceRequest(
+    val pricePerHour: Double
+)
+
+@JsonClass(generateAdapter = true)
+data class CreateBookingRequest(
+    val stationId: String,
+    val selectedHours: Double,
+    val pricePerHour: Double
+)
+
+@JsonClass(generateAdapter = true)
+data class UpdateBookingStatusRequest(
+    val bookingStatus: String
+)
+
+// Response DTOs
+@JsonClass(generateAdapter = true)
+data class ApiUser(
+    val id: String,
+    val name: String,
+    val email: String,
+    val role: String
+)
+
+@JsonClass(generateAdapter = true)
+data class ApiDriverProfile(
+    val id: String,
+    val vehiclePlate: String,
+    val walletBalance: Double
+)
+
+@JsonClass(generateAdapter = true)
+data class ApiHostProfile(
+    val id: String,
+    val rating: Double,
+    val joinedDate: String
+)
+
+@JsonClass(generateAdapter = true)
+data class LoginResponse(
+    val status: String,
+    val token: String?,
+    val user: ApiUser?,
+    val driverProfile: ApiDriverProfile?,
+    val hostProfile: ApiHostProfile?,
+    val message: String?
+)
+
+@JsonClass(generateAdapter = true)
+data class ApiStation(
+    val id: String,
+    val hostId: String,
+    val stationName: String,
+    val address: String,
+    val pricePerHour: Double,
+    val isAvailable: Boolean,
+    val chargerType: String? = null,
+    val powerKw: Double? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TopUpRequest(
+    val userId: String,
+    val amount: Double
+)
+
+@JsonClass(generateAdapter = true)
+data class TopUpResponse(
+    val status: String,
+    val userId: String,
+    val walletBalance: Double,
+    val message: String?
+)
+
+@JsonClass(generateAdapter = true)
+data class UpdatePriceResponse(
+    val id: String,
+    val pricePerHour: Double,
+    val message: String?
+)
+
+@JsonClass(generateAdapter = true)
+data class ApiBooking(
+    val id: String,
+    val driverId: String,
+    val stationId: String,
+    val stationName: String? = null,
+    val selectedHours: Double,
+    val pricePerHour: Double,
+    val totalAmount: Double,
+    val bookingStatus: String,
+    val createdAt: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class UpdateBookingStatusResponse(
+    val bookingId: String,
+    val bookingStatus: String,
+    val updatedAt: String?
+)
+
+// Retrofit Service Interface
+interface ChargeMateApiService {
+
+    @POST("api/v1/auth/login")
+    suspend fun login(
+        @Body request: LoginRequest
+    ): Response<LoginResponse>
+
+    @GET("api/v1/stations")
+    suspend fun getStations(
+        @Header("Authorization") token: String
+    ): Response<List<ApiStation>>
+
+    @GET("api/v1/stations/{id}")
+    suspend fun getStationById(
+        @Header("Authorization") token: String,
+        @Path("id") id: String
+    ): Response<ApiStation>
+
+    @POST("api/v1/stations")
+    suspend fun registerStation(
+        @Header("Authorization") token: String,
+        @Body request: AddStationRequest
+    ): Response<ApiStation>
+
+    @PATCH("api/v1/stations/{id}/rate")
+    suspend fun updatePricePerHour(
+        @Header("Authorization") token: String,
+        @Path("id") stationId: String,
+        @Body request: UpdatePriceRequest
+    ): Response<UpdatePriceResponse>
+
+    @POST("api/v1/bookings")
+    suspend fun createBooking(
+        @Header("Authorization") token: String,
+        @Body request: CreateBookingRequest
+    ): Response<ApiBooking>
+
+    @GET("api/v1/bookings")
+    suspend fun getBookings(
+        @Header("Authorization") token: String
+    ): Response<List<ApiBooking>>
+
+    @PATCH("api/v1/bookings/{id}/status")
+    suspend fun updateBookingStatus(
+        @Header("Authorization") token: String,
+        @Path("id") bookingId: String,
+        @Body request: UpdateBookingStatusRequest
+    ): Response<UpdateBookingStatusResponse>
+
+    @POST("api/v1/wallet/topup")
+    suspend fun topUpWallet(
+        @Header("Authorization") token: String,
+        @Body request: TopUpRequest
+    ): Response<TopUpResponse>
+}

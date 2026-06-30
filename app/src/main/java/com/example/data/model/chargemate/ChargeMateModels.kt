@@ -39,7 +39,9 @@ data class ChargingStation(
     val stationName: String,
     val address: String,
     val pricePerHour: Double,
-    val isAvailable: Boolean = true
+    val isAvailable: Boolean = true,
+    val chargerType: String = "Type 2",
+    val powerKw: Double = 11.0
 )
 
 /**

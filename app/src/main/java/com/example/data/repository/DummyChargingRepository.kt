@@ -56,7 +56,9 @@ class DummyChargingRepository : ChargingRepository {
         stationName: String,
         address: String,
         pricePerHour: Double,
-        isAvailable: Boolean
+        isAvailable: Boolean,
+        chargerType: String,
+        powerKw: Double
     ): ChargingStation {
         val newStation = ChargingStation(
             id = "station_${UUID.randomUUID().toString().take(6)}",
@@ -64,7 +66,9 @@ class DummyChargingRepository : ChargingRepository {
             stationName = stationName,
             address = address,
             pricePerHour = pricePerHour,
-            isAvailable = isAvailable
+            isAvailable = isAvailable,
+            chargerType = chargerType,
+            powerKw = powerKw
         )
         addChargingStation(newStation)
         return newStation
@@ -139,7 +143,9 @@ class DummyChargingRepository : ChargingRepository {
                 stationName = "Sunnyvale Green Driveway Charge",
                 address = "148 S Sunnyvale Ave, Sunnyvale, CA 94086",
                 pricePerHour = 3.50,
-                isAvailable = true
+                isAvailable = true,
+                chargerType = "Type 2",
+                powerKw = 11.0
             ),
             ChargingStation(
                 id = "station_2",
@@ -147,7 +153,9 @@ class DummyChargingRepository : ChargingRepository {
                 stationName = "Metro Mall Commercial Hub",
                 address = "550 El Camino Real, Redwoods, CA 94087",
                 pricePerHour = 5.00,
-                isAvailable = true
+                isAvailable = true,
+                chargerType = "NACS",
+                powerKw = 50.0
             ),
             ChargingStation(
                 id = "station_3",
@@ -155,7 +163,9 @@ class DummyChargingRepository : ChargingRepository {
                 stationName = "Residential Driveway Charger",
                 address = "812 Mary Ave, Sunnyvale, CA 94086",
                 pricePerHour = 2.25,
-                isAvailable = false
+                isAvailable = false,
+                chargerType = "CCS2",
+                powerKw = 7.4
             )
         )
     }

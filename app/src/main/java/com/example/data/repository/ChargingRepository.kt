@@ -42,7 +42,9 @@ interface ChargingRepository {
         stationName: String,
         address: String,
         pricePerHour: Double,
-        isAvailable: Boolean = true
+        isAvailable: Boolean = true,
+        chargerType: String = "Type 2",
+        powerKw: Double = 11.0
     ): ChargingStation
 
     /**
