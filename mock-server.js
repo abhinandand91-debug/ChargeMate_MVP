@@ -25,44 +25,48 @@ const JWT_SECRET = "chargemate-super-secret-key-12345";
 app.use(cors());
 app.use(express.json());
 
-// Log incoming API calls (similar to Unity's Debug.Log)
+// Log incoming API calls
 app.use((req, res, next) => {
     console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
     next();
 });
 
 // Mock Database (In-Memory State)
-let stations = [
-    {
-        id: "station_1",
-        hostId: "host_alice84",
-        stationName: "Sunnyvale Green Driveway Charge",
-        address: "148 S Sunnyvale Ave, Sunnyvale, CA 94086",
-        pricePerHour: 3.50,
-        isAvailable: true,
-        chargerType: "Level 2 (J1772)"
-    },
-    {
-        id: "station_2",
-        hostId: "host_bob32",
-        stationName: "Metro Mall Commercial Hub",
-        address: "550 El Camino Real, Redwoods, CA 94087",
-        pricePerHour: 5.00,
-        isAvailable: true,
-        chargerType: "DC Fast (CCS)"
-    },
-    {
-        id: "station_3",
-        hostId: "host_alice84",
-        stationName: "Residential Driveway Charger",
-        address: "812 Mary Ave, Sunnyvale, CA 94086",
-        pricePerHour: 2.25,
-        isAvailable: false,
-        chargerType: "Level 1"
-    }
-];
+let stations = [];
 
 let bookings = [];
+let walletBalances = {}; // userId -> balance (In-memory Wallet Map)
+
+// Authorization Middleware
+const requireAuth = (req, res, next) => {
+    const authHeader = req.headers['authorization'];
+    if (!authHeader) {
+        return res.status(401).json({
+            success: false,
+            message: "Authorization token required",
+            errorCode: "AUTH_REQUIRED"
+        });
+    }
+    if (!authHeader.startsWith('Bearer ')) {
+        return res.status(401).json({
+            success: false,
+            message: "Authorization header must match Bearer token shape",
+            errorCode: "INVALID_TOKEN_FORMAT"
+        });
+    }
+    const token = authHeader.substring(7);
+    try {
+        const decoded = jwt.verify(token, JWT_SECRET);
+        req.user = decoded;
+        next();
+    } catch (err) {
+        return res.status(401).json({
+            success: false,
+            message: "Invalid or expired authorization token",
+            errorCode: "INVALID_TOKEN"
+        });
+    }
+};
 
 // ==========================================
 // 1. AUTHENTICATION SERVICE
@@ -106,10 +110,16 @@ app.post('/api/v1/auth/login', (req, res) => {
     };
 
     if (role === "DRIVER") {
+        // Ensure wallet balance persists/syncs within server session
+        let balance = walletBalances[mockUserId];
+        if (balance === undefined) {
+            balance = 85.50;
+            walletBalances[mockUserId] = balance;
+        }
         response.driverProfile = {
             id: mockUserId,
             vehiclePlate: "EV-999-CA",
-            walletBalance: 85.50
+            walletBalance: balance
         };
     } else {
         response.hostProfile = {
@@ -125,29 +135,37 @@ app.post('/api/v1/auth/login', (req, res) => {
 // ==========================================
 // 2. STATIONS SERVICE
 // ==========================================
-app.get('/api/v1/stations', (req, res) => {
+app.get('/api/v1/stations', requireAuth, (req, res) => {
     res.json(stations);
 });
 
-app.get('/api/v1/stations/:id', (req, res) => {
+app.get('/api/v1/stations/:id', requireAuth, (req, res) => {
     const station = stations.find(s => s.id === req.params.id);
     if (!station) {
-        return res.status(404).json({ status: "error", message: "Station not found" });
+        return res.status(404).json({
+            success: false,
+            message: "Station not found",
+            errorCode: "STATION_NOT_FOUND"
+        });
     }
     res.json(station);
 });
 
-app.post('/api/v1/stations', (req, res) => {
-    const { stationName, address, pricePerHour, isAvailable } = req.body;
+app.post('/api/v1/stations', requireAuth, (req, res) => {
+    const { stationName, address, pricePerHour, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl } = req.body;
     
     const newStation = {
         id: `station_${Date.now()}`,
-        hostId: "host_alice84", // default fallback simulated host
+        hostId: req.user ? req.user.id : "host_alice84",
         stationName: stationName || "Unnamed Charger",
         address: address || "No Address Supplied",
         pricePerHour: parseFloat(pricePerHour) || 3.00,
         isAvailable: isAvailable !== undefined ? isAvailable : true,
-        chargerType: "Level 2 (J1772)"
+        chargerType: chargerType || "Level 2 (J1772)",
+        powerKw: parseFloat(powerKw) || 11.0,
+        latitude: parseFloat(latitude) || 18.5204,
+        longitude: parseFloat(longitude) || 73.8567,
+        imageUrl: imageUrl || req.body.photos || ""
     };
 
     stations.push(newStation);
@@ -155,27 +173,78 @@ app.post('/api/v1/stations', (req, res) => {
     res.status(201).json(newStation);
 });
 
-app.patch('/api/v1/stations/:id/rate', (req, res) => {
-    const { pricePerHour } = req.body;
-    const stationIndex = stations.findIndex(s => s.id === req.params.id);
-
-    if (stationIndex === -1) {
-        return res.status(404).json({ status: "error", message: "Station not found" });
+app.patch('/api/v1/stations/:id/rate', requireAuth, (req, res) => {
+    const { pricePerHour, stationName, address, chargerType, powerKw, imageUrl, latitude, longitude } = req.body;
+    const parsedPrice = parseFloat(pricePerHour);
+    if (isNaN(parsedPrice) || parsedPrice <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: "Price per hour must be a positive number",
+            errorCode: "INVALID_PRICE"
+        });
     }
 
-    stations[stationIndex].pricePerHour = parseFloat(pricePerHour);
-    console.log(`Updated pricing for station ${req.params.id} to $${pricePerHour}/hr`);
+    const stationIndex = stations.findIndex(s => s.id === req.params.id);
+    if (stationIndex === -1) {
+        return res.status(404).json({
+            success: false,
+            message: "Station not found",
+            errorCode: "STATION_NOT_FOUND"
+        });
+    }
+
+    stations[stationIndex].pricePerHour = parsedPrice;
+    if (stationName !== undefined && stationName !== null) {
+        stations[stationIndex].stationName = stationName;
+    }
+    if (address !== undefined && address !== null) {
+        stations[stationIndex].address = address;
+    }
+    if (chargerType !== undefined && chargerType !== null) {
+        stations[stationIndex].chargerType = chargerType;
+    }
+    if (powerKw !== undefined && powerKw !== null) {
+        const parsedPower = parseFloat(powerKw);
+        if (!isNaN(parsedPower)) {
+            stations[stationIndex].powerKw = parsedPower;
+        }
+    }
+    if (imageUrl !== undefined) {
+        stations[stationIndex].imageUrl = imageUrl;
+    }
+    if (latitude !== undefined && latitude !== null) {
+        const parsedLat = parseFloat(latitude);
+        if (!isNaN(parsedLat)) {
+            stations[stationIndex].latitude = parsedLat;
+        }
+    }
+    if (longitude !== undefined && longitude !== null) {
+        const parsedLng = parseFloat(longitude);
+        if (!isNaN(parsedLng)) {
+            stations[stationIndex].longitude = parsedLng;
+        }
+    }
+
+    console.log(`Updated details and pricing for station ${req.params.id} to $${parsedPrice}/hr`);
     res.json({
+        success: true,
         id: req.params.id,
         pricePerHour: stations[stationIndex].pricePerHour,
-        message: "Pricing updated successfully."
+        stationName: stations[stationIndex].stationName,
+        address: stations[stationIndex].address,
+        chargerType: stations[stationIndex].chargerType,
+        powerKw: stations[stationIndex].powerKw,
+        imageUrl: stations[stationIndex].imageUrl,
+        latitude: stations[stationIndex].latitude,
+        longitude: stations[stationIndex].longitude,
+        message: "Station updated successfully."
     });
 });
 
 // ==========================================
 // 3. BOOKINGS SERVICE
 // ==========================================
-app.post('/api/v1/bookings', (req, res) => {
+app.post('/api/v1/bookings', requireAuth, (req, res) => {
     const { stationId, selectedHours, pricePerHour } = req.body;
     
     const currentStation = stations.find(s => s.id === stationId);
@@ -183,7 +252,7 @@ app.post('/api/v1/bookings', (req, res) => {
 
     const newBooking = {
         id: `booking_${Math.random().toString(36).substr(2, 6)}`,
-        driverId: "driver_john",
+        driverId: req.user ? req.user.id : "driver_john",
         stationId: stationId,
         stationName: stationName,
         selectedHours: parseFloat(selectedHours) || 2.0,
@@ -198,24 +267,71 @@ app.post('/api/v1/bookings', (req, res) => {
     res.status(201).json(newBooking);
 });
 
-app.get('/api/v1/bookings', (req, res) => {
+app.get('/api/v1/bookings', requireAuth, (req, res) => {
     res.json(bookings);
 });
 
-app.patch('/api/v1/bookings/:id/status', (req, res) => {
+app.patch('/api/v1/bookings/:id/status', requireAuth, (req, res) => {
     const { bookingStatus } = req.body;
-    const bookingIndex = bookings.findIndex(b => b.id === req.params.id);
+    const validStatuses = ["APPROVED", "COMPLETED", "CANCELLED"];
+    if (!validStatuses.includes(bookingStatus)) {
+        return res.status(400).json({
+            success: false,
+            message: `Invalid booking status. Must be one of: ${validStatuses.join(", ")}`,
+            errorCode: "INVALID_STATUS"
+        });
+    }
 
+    const bookingIndex = bookings.findIndex(b => b.id === req.params.id);
     if (bookingIndex === -1) {
-        return res.status(404).json({ status: "error", message: "Booking not found" });
+        return res.status(404).json({
+            success: false,
+            message: "Booking not found",
+            errorCode: "BOOKING_NOT_FOUND"
+        });
     }
 
     bookings[bookingIndex].bookingStatus = bookingStatus;
     console.log(`Updated booking status for ${req.params.id} to ${bookingStatus}`);
     res.json({
+        success: true,
         bookingId: req.params.id,
         bookingStatus: bookingStatus,
         updatedAt: new Date().toISOString()
+    });
+});
+
+// ==========================================
+// 4. WALLET SERVICE
+// ==========================================
+app.post('/api/v1/wallet/topup', requireAuth, (req, res) => {
+    const { userId, amount } = req.body;
+    const parsedAmount = parseFloat(amount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid top-up amount. Must be a positive number.",
+            errorCode: "INVALID_AMOUNT"
+        });
+    }
+    const targetUserId = userId || (req.user ? req.user.id : null);
+    if (!targetUserId) {
+        return res.status(400).json({
+            success: false,
+            message: "Missing target userId",
+            errorCode: "MISSING_USER_ID"
+        });
+    }
+    
+    let currentBalance = walletBalances[targetUserId];
+    if (currentBalance === undefined) {
+        currentBalance = 85.50;
+    }
+    walletBalances[targetUserId] = currentBalance + parsedAmount;
+    console.log(`Wallet topped up for ${targetUserId} by $${parsedAmount}. New balance: $${walletBalances[targetUserId]}`);
+    res.json({
+        success: true,
+        walletBalance: walletBalances[targetUserId]
     });
 });
 

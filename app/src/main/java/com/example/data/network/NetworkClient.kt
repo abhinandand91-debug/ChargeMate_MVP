@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 
 object NetworkClient {
 
-    private var baseUrl = "http://10.0.2.2:3000/"
+    private var baseUrl = "https://tighten-crepe-tarantula.ngrok-free.dev/"
     private var activeApiService: ChargeMateApiService? = null
 
     fun updateBaseUrl(newUrl: String) {

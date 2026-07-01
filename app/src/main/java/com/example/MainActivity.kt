@@ -40,6 +40,8 @@ sealed class ChargeMateRoute(val route: String) {
     object HostHome : ChargeMateRoute("host_home")
     object AddStation : ChargeMateRoute("add_station_form")
     object HostStationList : ChargeMateRoute("host_station_list")
+    object StationMap : ChargeMateRoute("station_map")
+    object LocationPicker : ChargeMateRoute("location_picker")
 }
 
 class MainActivity : ComponentActivity() {
@@ -92,6 +94,9 @@ fun ChargeMateApp() {
                 },
                 onNavigateToScanner = {
                     navController.navigate(ChargeMateRoute.QRScanner.route)
+                },
+                onNavigateToMap = {
+                    navController.navigate(ChargeMateRoute.StationMap.route)
                 },
                 onBackToRoleSelection = {
                     chargeMateViewModel.logout()
@@ -202,6 +207,10 @@ fun ChargeMateApp() {
         composable(ChargeMateRoute.AddStation.route) {
             AddChargingStationScreen(
                 viewModel = chargeMateViewModel,
+                navController = navController,
+                onNavigateToPicker = {
+                    navController.navigate(ChargeMateRoute.LocationPicker.route)
+                },
                 onSubmitSuccess = {
                     navController.navigate(ChargeMateRoute.HostStationList.route) {
                         popUpTo(ChargeMateRoute.HostHome.route) { this.inclusive = false }
@@ -217,6 +226,30 @@ fun ChargeMateApp() {
         composable(ChargeMateRoute.HostStationList.route) {
             HostStationListScreen(
                 viewModel = chargeMateViewModel,
+                navController = navController,
+                onBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        // 10. Station Map Screen (Driver maps search)
+        composable(ChargeMateRoute.StationMap.route) {
+            StationMapScreen(
+                viewModel = chargeMateViewModel,
+                onSelectStation = { stationId ->
+                    navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId))
+                },
+                onBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        // 11. Location Picker Screen (Host drops pin)
+        composable(ChargeMateRoute.LocationPicker.route) {
+            LocationPickerScreen(
+                navController = navController,
                 onBack = {
                     navController.popBackStack()
                 }

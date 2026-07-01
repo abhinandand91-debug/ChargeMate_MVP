@@ -41,7 +41,10 @@ data class ChargingStation(
     val pricePerHour: Double,
     val isAvailable: Boolean = true,
     val chargerType: String = "Type 2",
-    val powerKw: Double = 11.0
+    val powerKw: Double = 11.0,
+    val latitude: Double = 18.5204,
+    val longitude: Double = 73.8567,
+    val imageUrl: String? = null
 )
 
 /**
@@ -54,5 +57,6 @@ data class ChargingBooking(
     val selectedHours: Double,
     val pricePerHour: Double,
     val totalAmount: Double = selectedHours * pricePerHour,
-    val bookingStatus: String = "PENDING" // Can be: PENDING, APPROVED, COMPLETED, CANCELLED
+    val bookingStatus: String = "PENDING", // Can be: PENDING, APPROVED, COMPLETED, CANCELLED
+    val createdAt: String? = null
 )

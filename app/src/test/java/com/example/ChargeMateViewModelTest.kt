@@ -1,7 +1,7 @@
 package com.example
 
-import com.example.ui.viewmodel.DriverViewModel
-import com.example.ui.viewmodel.HostViewModel
+import com.example.ui.viewmodel.ChargeMateViewModel
+import com.example.ui.viewmodel.ChargeMateRole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -14,20 +14,22 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class ChargeMateViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
-
-    private lateinit var hostViewModel: HostViewModel
-    private lateinit var driverViewModel: DriverViewModel
+    private lateinit var viewModel: ChargeMateViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        hostViewModel = HostViewModel()
-        driverViewModel = DriverViewModel()
+        viewModel = ChargeMateViewModel()
     }
 
     @After
@@ -36,21 +38,25 @@ class ChargeMateViewModelTest {
     }
 
     @Test
-    fun testHostViewModel_addAndRetrieveChargingStation() = runTest {
-        // Initially wait for current flow state or register
-        val initialStationsCount = hostViewModel.hostStations.value.size
+    fun testViewModel_addAndRetrieveChargingStation() = runTest {
+        // Collect collector job runs asynchronously in viewModel scope, let's trigger it
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.activeRepository.seedServerData()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val initialStationsCount = viewModel.stations.value.size
 
         // Add charging station
-        hostViewModel.addChargingStation(
+        viewModel.addStation(
             name = "Test Super Charger",
             address = "123 Solar Way, Sunnyvale",
             pricePerHour = 4.25
         )
 
-        // Force coroutine scheduler pipeline to run if flow transformations are used
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val updatedStations = hostViewModel.hostStations.value
+        val updatedStations = viewModel.stations.value
         assertEquals(initialStationsCount + 1, updatedStations.size)
 
         val addedStation = updatedStations.find { it.stationName == "Test Super Charger" }
@@ -60,73 +66,56 @@ class ChargeMateViewModelTest {
     }
 
     @Test
-    fun testHostViewModel_updateStationPrice() = runTest {
-        // Assert on the host view model stations
-        hostViewModel.addChargingStation(
+    fun testViewModel_updateStationPrice() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.addStation(
             name = "Adjustable Charger",
             address = "Price Street",
             pricePerHour = 2.00
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val station = hostViewModel.hostStations.value.first { it.stationName == "Adjustable Charger" }
+        val station = viewModel.stations.value.first { it.stationName == "Adjustable Charger" }
         
         // Update price
-        hostViewModel.updateStationPrice(station.id, 5.50)
+        viewModel.updatePricePerHour(station.id, 5.50)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val updatedStation = hostViewModel.hostStations.value.first { it.id == station.id }
+        val updatedStation = viewModel.stations.value.first { it.id == station.id }
         assertEquals(5.50, updatedStation.pricePerHour, 0.001)
     }
 
     @Test
-    fun testDriverViewModel_getAvailableStations() = runTest {
+    fun testViewModel_createBooking() = runTest {
         testDispatcher.scheduler.advanceUntilIdle()
-        val available = driverViewModel.availableStations.value
-        
-        // There should be some mock available stations loaded by default
-        assertTrue(available.isNotEmpty())
-        
-        // Verify all elements are available status
-        assertTrue(available.all { it.isAvailable })
-    }
 
-    @Test
-    fun testDriverViewModel_getStationById() = runTest {
-        testDispatcher.scheduler.advanceUntilIdle()
-        val available = driverViewModel.availableStations.value
-        assertTrue(available.isNotEmpty())
-
-        val targetId = available.first().id
-        val fetched = driverViewModel.getStationById(targetId)
-        
-        assertNotNull(fetched)
-        assertEquals(targetId, fetched!!.id)
-        
-        // Verify flow state updated
-        assertEquals(targetId, driverViewModel.selectedStation.value?.id)
-    }
-
-    @Test
-    fun testDriverViewModel_calculateChargingAmount() {
-        val amount = driverViewModel.calculateAmount(3.5, 4.0)
-        assertEquals(14.0, amount, 0.001)
-    }
-
-    @Test
-    fun testDriverViewModel_createBooking() = runTest {
-        val booking = driverViewModel.createBooking(
+        viewModel.createBooking(
             stationId = "station_abc",
             driverId = "driver_john",
             hours = 2.5,
-            price = 3.0
+            price = 3.0,
+            onResult = { booking ->
+                assertNotNull(booking)
+                assertEquals("station_abc", booking.stationId)
+                assertEquals("driver_john", booking.driverId)
+                assertEquals(2.5, booking.selectedHours, 0.001)
+                assertEquals(3.0, booking.pricePerHour, 0.001)
+                assertEquals(7.5, booking.totalAmount, 0.001)
+            }
         )
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
 
-        assertNotNull(booking)
-        assertEquals("station_abc", booking.stationId)
-        assertEquals("driver_john", booking.driverId)
-        assertEquals(2.5, booking.selectedHours, 0.001)
-        assertEquals(3.0, booking.pricePerHour, 0.001)
-        assertEquals(7.5, booking.totalAmount, 0.001)
+    @Test
+    fun testViewModel_walletTopUp() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Offline wallet balance starts at 85.50 in offline mode
+        viewModel.selectRole(ChargeMateRole.DRIVER)
+        viewModel.topUpWallet(25.0)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(110.50, viewModel.driverWalletBalance.value, 0.001)
     }
 }

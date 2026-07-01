@@ -19,12 +19,22 @@ data class AddStationRequest(
     val pricePerHour: Double,
     val isAvailable: Boolean,
     val chargerType: String? = null,
-    val powerKw: Double? = null
+    val powerKw: Double? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val imageUrl: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class UpdatePriceRequest(
-    val pricePerHour: Double
+    val pricePerHour: Double,
+    val stationName: String? = null,
+    val address: String? = null,
+    val chargerType: String? = null,
+    val powerKw: Double? = null,
+    val imageUrl: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -81,7 +91,10 @@ data class ApiStation(
     val pricePerHour: Double,
     val isAvailable: Boolean,
     val chargerType: String? = null,
-    val powerKw: Double? = null
+    val powerKw: Double? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val imageUrl: String? = null
 )
 
 @JsonClass(generateAdapter = true)

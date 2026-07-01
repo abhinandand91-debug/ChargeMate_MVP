@@ -37,25 +37,43 @@ interface ChargingRepository {
     /**
      * Create a new charging station with default values and add it to the memory store.
      */
-    fun registerNewChargingStation(
+    suspend fun registerNewChargingStation(
         hostId: String,
         stationName: String,
         address: String,
         pricePerHour: Double,
         isAvailable: Boolean = true,
         chargerType: String = "Type 2",
-        powerKw: Double = 11.0
+        powerKw: Double = 11.0,
+        latitude: Double = 18.5204,
+        longitude: Double = 73.8567,
+        imageUrl: String? = null
     ): ChargingStation
 
     /**
      * Update the price per hour of an existing charging station.
      */
-    fun updatePricePerHour(stationId: String, newPrice: Double): Boolean
+    suspend fun updatePricePerHour(stationId: String, newPrice: Double): Boolean
+
+    /**
+     * Update full details of an existing charging station.
+     */
+    suspend fun updateStationDetails(
+        stationId: String,
+        name: String,
+        address: String,
+        pricePerHour: Double,
+        chargerType: String,
+        powerKw: Double,
+        imageUrl: String?,
+        latitude: Double,
+        longitude: Double
+    ): Boolean
 
     /**
      * Create a brand new booking request for an EV driver.
      */
-    fun createChargingBooking(
+    suspend fun createChargingBooking(
         driverId: String,
         stationId: String,
         selectedHours: Double,
@@ -65,7 +83,7 @@ interface ChargingRepository {
     /**
      * Allows hosts to update the booking status (e.g. APPROVED, COMPLETED, CANCELLED).
      */
-    fun updateBookingStatus(bookingId: String, newStatus: String): Boolean
+    suspend fun updateBookingStatus(bookingId: String, newStatus: String): Boolean
 
     /**
      * Clear all current cached data representing server reset.
@@ -75,5 +93,5 @@ interface ChargingRepository {
     /**
      * Seed initial mock data representing loaded items from the backend server.
      */
-    fun seedServerData()
+    suspend fun seedServerData()
 }

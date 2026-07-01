@@ -234,48 +234,108 @@ class ChargeMateViewModel : ViewModel() {
         _selectedHours.value = hours
     }
 
-    fun createBooking(stationId: String, driverId: String, hours: Double, price: Double): ChargingBooking {
-        val booking = activeRepository.createChargingBooking(
-            driverId = driverId,
-            stationId = stationId,
-            selectedHours = hours,
-            pricePerHour = price
-        )
-        _activeBooking.value = booking
-        _driverWalletBalance.value = (_driverWalletBalance.value - (hours * price)).coerceAtLeast(0.0)
-        return booking
+    fun createBooking(stationId: String, driverId: String, hours: Double, price: Double, onResult: (ChargingBooking) -> Unit) {
+        viewModelScope.launch {
+            val booking = activeRepository.createChargingBooking(
+                driverId = driverId,
+                stationId = stationId,
+                selectedHours = hours,
+                pricePerHour = price
+            )
+            _activeBooking.value = booking
+            _driverWalletBalance.value = (_driverWalletBalance.value - (hours * price)).coerceAtLeast(0.0)
+            onResult(booking)
+        }
     }
 
-    fun addStation(name: String, address: String, pricePerHour: Double, chargerType: String = "Type 2", powerKw: Double = 11.0) {
-        activeRepository.registerNewChargingStation(
-            hostId = _hostId.value,
-            stationName = name,
-            address = address,
-            pricePerHour = pricePerHour,
-            isAvailable = true,
-            chargerType = chargerType,
-            powerKw = powerKw
-        )
+    fun addStation(
+        name: String,
+        address: String,
+        pricePerHour: Double,
+        chargerType: String = "Type 2",
+        powerKw: Double = 11.0,
+        latitude: Double = 18.5204,
+        longitude: Double = 73.8567,
+        imageUrl: String? = null,
+        onResult: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            activeRepository.registerNewChargingStation(
+                hostId = _hostId.value,
+                stationName = name,
+                address = address,
+                pricePerHour = pricePerHour,
+                isAvailable = true,
+                chargerType = chargerType,
+                powerKw = powerKw,
+                latitude = latitude,
+                longitude = longitude,
+                imageUrl = imageUrl
+            )
+            onResult?.invoke()
+        }
     }
 
     fun updatePricePerHour(stationId: String, newPrice: Double) {
-        activeRepository.updatePricePerHour(stationId, newPrice)
-        // Refresh detail screen if same station is selected
-        if (_selectedStation.value?.id == stationId) {
-            _selectedStation.value = activeRepository.getStationById(stationId)
+        viewModelScope.launch {
+            activeRepository.updatePricePerHour(stationId, newPrice)
+            // Refresh detail screen if same station is selected
+            if (_selectedStation.value?.id == stationId) {
+                _selectedStation.value = activeRepository.getStationById(stationId)
+            }
+        }
+    }
+
+    fun updateStationDetails(
+        stationId: String,
+        name: String,
+        address: String,
+        pricePerHour: Double,
+        chargerType: String,
+        powerKw: Double,
+        imageUrl: String?,
+        latitude: Double,
+        longitude: Double,
+        onResult: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val success = activeRepository.updateStationDetails(
+                stationId = stationId,
+                name = name,
+                address = address,
+                pricePerHour = pricePerHour,
+                chargerType = chargerType,
+                powerKw = powerKw,
+                imageUrl = imageUrl,
+                latitude = latitude,
+                longitude = longitude
+            )
+            if (success) {
+                // Refresh detail screen if same station is selected
+                if (_selectedStation.value?.id == stationId) {
+                    _selectedStation.value = activeRepository.getStationById(stationId)
+                }
+                onResult?.invoke()
+            }
         }
     }
 
     fun approveBooking(bookingId: String) {
-        activeRepository.updateBookingStatus(bookingId, "APPROVED")
+        viewModelScope.launch {
+            activeRepository.updateBookingStatus(bookingId, "APPROVED")
+        }
     }
 
     fun rejectBooking(bookingId: String) {
-        activeRepository.updateBookingStatus(bookingId, "CANCELLED")
+        viewModelScope.launch {
+            activeRepository.updateBookingStatus(bookingId, "CANCELLED")
+        }
     }
 
     fun completeBooking(bookingId: String) {
-        activeRepository.updateBookingStatus(bookingId, "COMPLETED")
+        viewModelScope.launch {
+            activeRepository.updateBookingStatus(bookingId, "COMPLETED")
+        }
     }
 
     fun topUpWallet(amount: Double) {
