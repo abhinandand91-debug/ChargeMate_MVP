@@ -68,6 +68,7 @@ fun StationMapScreen(
     val stations by viewModel.stations.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
     val showOnlyCompatible by viewModel.showOnlyCompatible.collectAsState()
+    val carryingOwnCharger by viewModel.carryingOwnCharger.collectAsState()
     val selectedEvProfile by viewModel.selectedEvProfile.collectAsState()
     val evProfiles by viewModel.evProfiles.collectAsState()
     var showProfilesManager by remember { mutableStateOf(false) }
@@ -76,18 +77,27 @@ fun StationMapScreen(
         viewModel.loadEVData()
     }
 
-    val filteredStations = remember(stations, showOnlyCompatible, selectedEvProfile) {
+    val filteredStations = remember(stations, showOnlyCompatible, selectedEvProfile, carryingOwnCharger) {
         if (showOnlyCompatible && selectedEvProfile != null) {
             stations.filter { station ->
                 val stationConnector = station.chargerType.replace(" ", "").lowercase()
                 val connectorMatches = selectedEvProfile!!.connectors.any { 
                     it.replace(" ", "").lowercase() == stationConnector 
                 }
-                if (!connectorMatches) return@filter false
+                
+                val isSocketType = stationConnector.contains("walloutlet") || stationConnector.contains("type2") || stationConnector.contains("socket") || stationConnector.contains("universal")
+                val canUseByoc = carryingOwnCharger && isSocketType
+
+                if (!connectorMatches && !canUseByoc) return@filter false
 
                 val isDC = station.chargerType.contains("CCS", ignoreCase = true) || station.chargerType.contains("DC", ignoreCase = true)
                 val maxPower = if (!isDC) selectedEvProfile!!.maxACPowerKw else selectedEvProfile!!.maxDCPowerKw
-                station.powerKw <= maxPower
+                
+                if (canUseByoc && !connectorMatches) {
+                    true
+                } else {
+                    station.powerKw <= maxPower
+                }
             }
         } else {
             stations
@@ -334,9 +344,11 @@ fun StationMapScreen(
             // EV Filter Control Panel
             EVFilterControlPanel(
                 showOnlyCompatible = showOnlyCompatible,
+                carryingOwnCharger = carryingOwnCharger,
                 selectedProfile = selectedEvProfile,
                 profiles = evProfiles,
                 onToggleCompatible = { viewModel.setShowOnlyCompatible(it) },
+                onToggleCarryingOwnCharger = { viewModel.setCarryingOwnCharger(it) },
                 onSelectProfile = { viewModel.selectEvProfile(it) },
                 onManageProfiles = { showProfilesManager = true }
             )
@@ -511,7 +523,8 @@ fun StationMapScreen(
                                         Spacer(modifier = Modifier.height(4.dp))
                                         StationCompatibilityBadge(
                                             station = station,
-                                            selectedProfile = selectedEvProfile
+                                            selectedProfile = selectedEvProfile,
+                                            carryingOwnCharger = carryingOwnCharger
                                         )
                                     }
                                 }
@@ -684,7 +697,8 @@ fun StationMapScreen(
                                 
                                 StationCompatibilityBadge(
                                     station = station,
-                                    selectedProfile = selectedEvProfile
+                                    selectedProfile = selectedEvProfile,
+                                    carryingOwnCharger = carryingOwnCharger
                                 )
                             }
 
@@ -737,6 +751,110 @@ fun StationMapScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                }
+                            }
+
+                            // Interactive Bring Your Own Cable (BYOC) Smart Prompt Card
+                            val stationConnector = station.chargerType.replace(" ", "").lowercase()
+                            val connectorMatches = selectedEvProfile?.connectors?.any { 
+                                it.replace(" ", "").lowercase() == stationConnector 
+                            } ?: false
+                            val isSocketType = stationConnector.contains("walloutlet") || stationConnector.contains("type2") || stationConnector.contains("socket") || stationConnector.contains("universal")
+                            
+                            if (isSocketType && !connectorMatches) {
+                                if (!carryingOwnCharger) {
+                                    Card(
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Info,
+                                                    contentDescription = "BYOC Info",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Text(
+                                                    text = "Carrying own charging cable/adapter?",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Text(
+                                                text = "This station is socket-only. If you have your own portable charger/cable with you, you can charge here safely.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Button(
+                                                onClick = { viewModel.setCarryingOwnCharger(true) },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.align(Alignment.End)
+                                            ) {
+                                                Text("Yes, enable BYOC mode", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Card(
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.3f)
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = "BYOC Active",
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "BYOC Compatibility Active",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                                Text(
+                                                    text = "You declared you're carrying your own cable. Securely couple your cable to this socket once unlocked.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { viewModel.setCarryingOwnCharger(false) },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Disable BYOC",
+                                                    tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -890,16 +1008,18 @@ private fun getRemainingOccupiedTimeText(booking: ChargingBooking?): String {
 }
 
 enum class CompatibilityResult {
-    NoProfile, Compatible, IncompatibleConnector, PowerExceeded
+    NoProfile, Compatible, CompatibleBYOC, IncompatibleConnector, PowerExceeded
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EVFilterControlPanel(
     showOnlyCompatible: Boolean,
+    carryingOwnCharger: Boolean,
     selectedProfile: EVProfile?,
     profiles: List<EVProfile>,
     onToggleCompatible: (Boolean) -> Unit,
+    onToggleCarryingOwnCharger: (Boolean) -> Unit,
     onSelectProfile: (EVProfile?) -> Unit,
     onManageProfiles: () -> Unit
 ) {
@@ -913,122 +1033,178 @@ fun EVFilterControlPanel(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(vertical = 4.dp)
         ) {
-            // EV Profile Selector with Dropdown
-            Box {
-                InputChip(
-                    selected = selectedProfile != null,
-                    onClick = { dropdownExpanded = true },
-                    label = {
-                        Text(
-                            text = if (selectedProfile != null) {
-                                "${selectedProfile.brand} ${selectedProfile.model}"
-                            } else {
-                                "No EV Selected"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    trailingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Select EV Profile"
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.DirectionsCar,
-                            contentDescription = "EV Car",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    colors = InputChipDefaults.inputChipColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f)
-                    ),
-                    modifier = Modifier.testTag("map_ev_profile_chip")
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // EV Profile Selector with Dropdown
+                Box {
+                    InputChip(
+                        selected = selectedProfile != null,
+                        onClick = { dropdownExpanded = true },
+                        label = {
+                            Text(
+                                text = if (selectedProfile != null) {
+                                    "${selectedProfile.brand} ${selectedProfile.model}"
+                                } else {
+                                    "No EV Selected"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = "Select EV Profile"
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.DirectionsCar,
+                                contentDescription = "EV Car",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        colors = InputChipDefaults.inputChipColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f)
+                        ),
+                        modifier = Modifier.testTag("map_ev_profile_chip")
+                    )
 
-                DropdownMenu(
-                    expanded = dropdownExpanded,
-                    onDismissRequest = { dropdownExpanded = false }
-                ) {
-                    if (profiles.isEmpty()) {
+                    DropdownMenu(
+                        expanded = dropdownExpanded,
+                        onDismissRequest = { dropdownExpanded = false }
+                    ) {
+                        if (profiles.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("No EV profiles saved") },
+                                onClick = {
+                                    dropdownExpanded = false
+                                    onManageProfiles()
+                                }
+                            )
+                        } else {
+                            profiles.forEach { profile ->
+                                DropdownMenuItem(
+                                    text = { Text("${profile.brand} ${profile.model} (${profile.variant})") },
+                                    onClick = {
+                                        onSelectProfile(profile)
+                                        dropdownExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                        Divider()
                         DropdownMenuItem(
-                            text = { Text("No EV profiles saved") },
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = "Manage",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Manage EV Profiles")
+                                }
+                            },
                             onClick = {
                                 dropdownExpanded = false
                                 onManageProfiles()
-                            }
+                            },
+                            modifier = Modifier.testTag("map_manage_ev_dropdown_item")
                         )
+                    }
+                }
+
+                // Show Only Compatible Switch Chip
+                FilterChip(
+                    selected = showOnlyCompatible,
+                    onClick = { onToggleCompatible(!showOnlyCompatible) },
+                    label = {
+                        Text(
+                            text = "Show Compatible Only",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    leadingIcon = if (showOnlyCompatible) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     } else {
-                        profiles.forEach { profile ->
-                            DropdownMenuItem(
-                                text = { Text("${profile.brand} ${profile.model} (${profile.variant})") },
-                                onClick = {
-                                    onSelectProfile(profile)
-                                    dropdownExpanded = false
-                                }
+                        null
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.testTag("map_compatibility_toggle_chip")
+                )
+            }
+
+            if (selectedProfile != null) {
+                Divider(
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    thickness = 1.dp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Power,
+                            contentDescription = "Own Charger Option",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Carrying own portable charger/cable",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Allows charging at Wall Outlets & Type 2 sockets",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                    Divider()
-                    DropdownMenuItem(
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Manage",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Manage EV Profiles")
-                            }
-                        },
-                        onClick = {
-                            dropdownExpanded = false
-                            onManageProfiles()
-                        },
-                        modifier = Modifier.testTag("map_manage_ev_dropdown_item")
+                    Switch(
+                        checked = carryingOwnCharger,
+                        onCheckedChange = onToggleCarryingOwnCharger,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.testTag("map_carrying_own_charger_switch")
                     )
                 }
             }
-
-            // Show Only Compatible Switch Chip
-            FilterChip(
-                selected = showOnlyCompatible,
-                onClick = { onToggleCompatible(!showOnlyCompatible) },
-                label = {
-                    Text(
-                        text = "Show Compatible Only",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                leadingIcon = if (showOnlyCompatible) {
-                    {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                } else {
-                    null
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.testTag("map_compatibility_toggle_chip")
-            )
         }
     }
 }
@@ -1359,6 +1535,7 @@ fun EVProfilesManagerDialog(
 fun StationCompatibilityBadge(
     station: ChargingStation,
     selectedProfile: EVProfile?,
+    carryingOwnCharger: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (selectedProfile == null) {
@@ -1377,17 +1554,24 @@ fun StationCompatibilityBadge(
         return
     }
 
-    val result = remember(station, selectedProfile) {
+    val result = remember(station, selectedProfile, carryingOwnCharger) {
         val stationConnector = station.chargerType.replace(" ", "").lowercase()
         val connectorMatches = selectedProfile.connectors.any { 
             it.replace(" ", "").lowercase() == stationConnector 
         }
-        if (!connectorMatches) {
+        
+        val isSocketType = stationConnector.contains("walloutlet") || stationConnector.contains("type2") || stationConnector.contains("socket") || stationConnector.contains("universal")
+        val canUseByoc = carryingOwnCharger && isSocketType
+
+        if (!connectorMatches && !canUseByoc) {
             CompatibilityResult.IncompatibleConnector
         } else {
             val isDC = station.chargerType.contains("CCS", ignoreCase = true) || station.chargerType.contains("DC", ignoreCase = true)
             val maxPower = if (!isDC) selectedProfile.maxACPowerKw else selectedProfile.maxDCPowerKw
-            if (station.powerKw > maxPower) {
+            
+            if (canUseByoc && !connectorMatches) {
+                CompatibilityResult.CompatibleBYOC
+            } else if (station.powerKw > maxPower) {
                 CompatibilityResult.PowerExceeded
             } else {
                 CompatibilityResult.Compatible
@@ -1400,6 +1584,11 @@ fun StationCompatibilityBadge(
             successContainerColors(),
             successContentColors(),
             "Compatible with your EV"
+        )
+        CompatibilityResult.CompatibleBYOC -> Triple(
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+            "Compatible (Own Charger/Cable)"
         )
         CompatibilityResult.IncompatibleConnector -> Triple(
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),

@@ -236,14 +236,16 @@ Retrieves charging stations for map visualization. Supports coordinate bounding 
   * `lon`: Float (Current Driver Center Longitude)
   * `radiusKm`: Double (Default: 10.0)
   * `compatibleWithProfile`: String (Optional EVProfile ID for compatibility check)
+  * `carryingOwnCharger`: Boolean (Optional, default: `false`. When `true`, enables BYOC mode, bypassing connector checks for universal socket-based chargers)
 
 #### Compatibility Filtering Logic (Mandatory Backend Implementation):
 When `compatibleWithProfile` is supplied, the backend must execute the following database query logic:
 1. Fetch the `EVProfile` associated with the provided ID.
 2. Filter the stations to only include those where:
-   - At least one connector in the station's configuration (`chargerType`) matches the driver's list of `connectors` (case-insensitive, ignores spacing).
-   - The station's peak delivery speed (`powerKw`) is less than or equal to the vehicle's maximum capability:
-     - If `chargerType` is AC (e.g. Type 2, AC Charger): Compare against `maxACPowerKw`.
+   - **Direct Connector Match:** At least one connector in the station's configuration (`chargerType`) matches the driver's list of `connectors` (case-insensitive, ignores spacing).
+   - **BYOC Socket Match (Bring Your Own Cable):** If `carryingOwnCharger` is `true`, and the station's `chargerType` is a universal socket type (e.g. "Wall Outlet", "Type 2", "Universal Socket", or contains "outlet", "socket" or "type2" case-insensitively), it is treated as matching because the driver can use their own adapter/cable.
+   - **Power Suitability:** The station's peak delivery speed (`powerKw`) is less than or equal to the vehicle's maximum capability:
+     - If `chargerType` is AC (e.g. Type 2, AC Charger): Compare against `maxACPowerKw` (bypass if BYOC is used, as the portable charger handles throttling safely).
      - If `chargerType` is DC (e.g. CCS2, DC Fast Charger): Compare against `maxDCPowerKw`.
 
 * **Request Example:**

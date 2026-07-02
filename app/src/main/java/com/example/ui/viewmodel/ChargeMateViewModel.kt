@@ -91,6 +91,9 @@ class ChargeMateViewModel : ViewModel() {
     private val _showOnlyCompatible = MutableStateFlow(false)
     val showOnlyCompatible: StateFlow<Boolean> = _showOnlyCompatible.asStateFlow()
 
+    private val _carryingOwnCharger = MutableStateFlow(false)
+    val carryingOwnCharger: StateFlow<Boolean> = _carryingOwnCharger.asStateFlow()
+
     // Expose stations and bookings dynamically
     private val _stations = MutableStateFlow<List<ChargingStation>>(emptyList())
     val stations: StateFlow<List<ChargingStation>> = _stations.asStateFlow()
@@ -421,6 +424,11 @@ class ChargeMateViewModel : ViewModel() {
     fun setShowOnlyCompatible(enabled: Boolean) {
         _showOnlyCompatible.value = enabled
         android.util.Log.d("ChargeMateViewModel", "Show only compatible Chargers: $enabled")
+    }
+
+    fun setCarryingOwnCharger(enabled: Boolean) {
+        _carryingOwnCharger.value = enabled
+        android.util.Log.d("ChargeMateViewModel", "Driver carrying own charger: $enabled")
     }
 
     fun saveEVProfile(brand: String, model: String, variant: String, connectors: List<String>, maxAC: Double, maxDC: Double, onResult: (Boolean) -> Unit) {
