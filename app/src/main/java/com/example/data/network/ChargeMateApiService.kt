@@ -1,5 +1,7 @@
 package com.example.data.network
 
+import com.example.data.model.chargemate.EVModel
+import com.example.data.model.chargemate.EVProfile
 import com.squareup.moshi.JsonClass
 import retrofit2.Response
 import retrofit2.http.*
@@ -193,4 +195,31 @@ interface ChargeMateApiService {
         @Header("Authorization") token: String,
         @Body request: TopUpRequest
     ): Response<TopUpResponse>
+
+    @GET("ev-models")
+    suspend fun getEVModels(): Response<List<EVModel>>
+
+    @GET("driver/ev-profiles")
+    suspend fun getEVProfiles(
+        @Header("Authorization") token: String
+    ): Response<List<EVProfile>>
+
+    @POST("driver/ev-profiles")
+    suspend fun createEVProfile(
+        @Header("Authorization") token: String,
+        @Body request: EVProfile
+    ): Response<EVProfile>
+
+    @PUT("driver/ev-profiles/{id}")
+    suspend fun updateEVProfile(
+        @Header("Authorization") token: String,
+        @Path("id") profileId: String,
+        @Body request: EVProfile
+    ): Response<EVProfile>
+
+    @DELETE("driver/ev-profiles/{id}")
+    suspend fun deleteEVProfile(
+        @Header("Authorization") token: String,
+        @Path("id") profileId: String
+    ): Response<Void>
 }

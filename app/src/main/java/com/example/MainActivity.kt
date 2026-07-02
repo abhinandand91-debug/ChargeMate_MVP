@@ -85,36 +85,46 @@ fun ChargeMateApp() {
             )
         }
 
-        // 2. Driver Home Screen (Charger search list)
+        // 2. Driver Home Screen (Peer Charger Map - Default Dashboard)
         composable(ChargeMateRoute.DriverHome.route) {
-            DriverHomeScreen(
+            StationMapScreen(
                 viewModel = chargeMateViewModel,
                 onSelectStation = { stationId ->
                     navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId))
                 },
-                onNavigateToScanner = {
-                    navController.navigate(ChargeMateRoute.QRScanner.route)
-                },
-                onNavigateToMap = {
-                    navController.navigate(ChargeMateRoute.StationMap.route)
-                },
-                onBackToRoleSelection = {
+                onBack = {
                     chargeMateViewModel.logout()
                     navController.navigate(ChargeMateRoute.Login.route) {
                         popUpTo(0) { inclusive = true }
                     }
+                },
+                onNavigateToScanner = {
+                    navController.navigate(ChargeMateRoute.QRScanner.route)
+                },
+                onNavigateToList = {
+                    navController.navigate(ChargeMateRoute.StationMap.route)
                 }
             )
         }
 
         // 3. QR Code Scanner Placeholder Screen
         composable(ChargeMateRoute.QRScanner.route) {
+            val context = androidx.compose.ui.platform.LocalContext.current
             QRScannerPlaceholderScreen(
                 viewModel = chargeMateViewModel,
                 onStationScanned = { stationId ->
-                    // Navigate forward and remove scanner from the backstack history for safety
-                    navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId)) {
-                        popUpTo(ChargeMateRoute.QRScanner.route) { this.inclusive = true }
+                    val station = chargeMateViewModel.stations.value.find { it.id == stationId }
+                    if (station != null && !station.isAvailable) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Cannot proceed: Station \"${station.stationName}\" is currently IN USE by another driver.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        // Navigate forward and remove scanner from the backstack history for safety
+                        navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId)) {
+                            popUpTo(ChargeMateRoute.QRScanner.route) { this.inclusive = true }
+                        }
                     }
                 },
                 onBack = {
@@ -233,14 +243,20 @@ fun ChargeMateApp() {
             )
         }
 
-        // 10. Station Map Screen (Driver maps search)
+        // 10. Driver Station List Screen
         composable(ChargeMateRoute.StationMap.route) {
-            StationMapScreen(
+            DriverHomeScreen(
                 viewModel = chargeMateViewModel,
                 onSelectStation = { stationId ->
                     navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId))
                 },
-                onBack = {
+                onNavigateToScanner = {
+                    navController.navigate(ChargeMateRoute.QRScanner.route)
+                },
+                onNavigateToMap = {
+                    navController.popBackStack()
+                },
+                onBackToRoleSelection = {
                     navController.popBackStack()
                 }
             )

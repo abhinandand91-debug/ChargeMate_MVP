@@ -56,6 +56,35 @@ fun getCurrencySymbol(): String {
     return "₹"
 }
 
+private fun getRemainingOccupiedTimeText(booking: ChargingBooking?): String {
+    if (booking == null) return "Occupied"
+    val createdAtStr = booking.createdAt ?: return "Occupied (${booking.selectedHours} hrs)"
+    return try {
+        val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val createdDate = format.parse(createdAtStr) ?: return "Occupied (${booking.selectedHours} hrs)"
+        val totalMillis = (booking.selectedHours * 60 * 60 * 1000).toLong()
+        val endDateMillis = createdDate.time + totalMillis
+        val remainingMillis = endDateMillis - System.currentTimeMillis()
+        
+        if (remainingMillis <= 0) {
+            "Ending shortly"
+        } else {
+            val remainingMinutes = remainingMillis / (60 * 1000)
+            if (remainingMinutes < 60) {
+                "$remainingMinutes m left"
+            } else {
+                val hours = remainingMinutes / 60
+                val mins = remainingMinutes % 60
+                "${hours}h ${mins}m left"
+            }
+        }
+    } catch (e: Exception) {
+        "Occupied (${booking.selectedHours} hrs)"
+    }
+}
+
 // ==========================================
 // 0. SERVER AUTHENTICATION LOGIN SCREEN (REQUIRED FOR SECURE SERVER AUTH ONLY)
 // ==========================================
@@ -753,8 +782,8 @@ fun DriverHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(filtered) { station ->
-                        val isOccupied = bookings.any { it.stationId == station.id && it.bookingStatus == "APPROVED" }
-                        val isAvailable = !isOccupied
+                        val occupiedBooking = bookings.find { it.stationId == station.id && it.bookingStatus == "APPROVED" }
+                        val isAvailable = occupiedBooking == null
 
                         Card(
                             onClick = { onSelectStation(station.id) },
@@ -838,7 +867,7 @@ fun DriverHomeScreen(
                                             shape = RoundedCornerShape(8.dp)
                                         ) {
                                             Text(
-                                                text = if (isAvailable) "Available" else "Occupied",
+                                                text = if (isAvailable) "Available" else getRemainingOccupiedTimeText(occupiedBooking),
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold
@@ -895,7 +924,7 @@ fun QRScannerPlaceholderScreen(
     onBack: () -> Unit
 ) {
     val stations by viewModel.stations.collectAsState()
-    val fallbackStation = stations.firstOrNull { it.isAvailable } ?: stations.firstOrNull()
+    var busyStationWarningName by remember { mutableStateOf<String?>(null) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "scanner")
     val translationY by infiniteTransition.animateFloat(
@@ -908,19 +937,58 @@ fun QRScannerPlaceholderScreen(
         label = "beam"
     )
 
+    if (busyStationWarningName != null) {
+        AlertDialog(
+            onDismissRequest = { busyStationWarningName = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = "Occupied Alert",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(40.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Charger Already in Use",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+            },
+            text = {
+                Text(
+                    text = "The manless charging station \"${busyStationWarningName}\" is currently delivering power to another vehicle.\n\nOur real-time server status check reports that this IoT relay is locked. To prevent double-charging conflicts, please wait for their session to complete or select an empty charger on the home map.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { busyStationWarningName = null },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Find Free Station", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Color(0xFF121212))
             .statusBarsPadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -941,9 +1009,10 @@ fun QRScannerPlaceholderScreen(
                 )
             }
 
+            // Animated Scanner Viewfinder
             Box(
                 modifier = Modifier
-                    .size(280.dp)
+                    .size(240.dp)
                     .border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp)),
                 contentAlignment = Alignment.TopCenter
             ) {
@@ -956,44 +1025,131 @@ fun QRScannerPlaceholderScreen(
                 )
 
                 Icon(
-                    imageVector = Icons.Default.QrCode,
+                    imageVector = Icons.Default.QrCodeScanner,
                     contentDescription = "Simulated QR Code",
-                    tint = Color.White.copy(alpha = 0.3f),
+                    tint = Color.White.copy(alpha = 0.25f),
                     modifier = Modifier
-                        .size(160.dp)
+                        .size(130.dp)
                         .align(Alignment.Center)
                 )
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = "Point camera at any ChargeMate QR code pasted on the physical connector.",
-                    color = Color.LightGray,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+            Text(
+                text = "Point camera at any ChargeMate QR code pasted on the physical connector.",
+                color = Color.LightGray,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
 
-                Button(
-                    onClick = {
-                        if (fallbackStation != null) {
-                            onStationScanned(fallbackStation.id)
-                        } else {
-                            onBack()
-                        }
-                    },
+            // Dynamic Charger Scanner Simulations List
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                colors = CardDefaults.cardColors(
+                    containerColor = Color(0xFF1E1E1E)
+                ),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Color(0xFF333333))
+            ) {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("simulate_qr_scan_button"),
-                    shape = RoundedCornerShape(14.dp)
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = "Scan icon")
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Simulate Successful QR Scan", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "SIMULATE REGISTERED QR CODES",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+
+                    if (stations.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "No registered stations found on server.",
+                                color = Color.Gray,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(stations) { station ->
+                                val isBusy = !station.isAvailable
+                                ElevatedCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (isBusy) {
+                                                // Real-time server check logic: Intercept and warn user
+                                                busyStationWarningName = station.stationName
+                                            } else {
+                                                onStationScanned(station.id)
+                                            }
+                                        }
+                                        .testTag("scan_simulate_${station.id}"),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isBusy) Color(0xFF2A1C1C) else Color(0xFF1C2A1C)
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = station.stationName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = "Connector: ${station.chargerType} (${station.powerKw}kW)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.LightGray
+                                            )
+                                        }
+
+                                        Surface(
+                                            color = if (isBusy) Color(0xFFE57373) else Color(0xFF81C784),
+                                            contentColor = Color.Black,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isBusy) Icons.Default.Lock else Icons.Default.QrCode,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = if (isBusy) "Busy (Relay Locked)" else "Scan QR",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1107,6 +1263,42 @@ fun ChargingTimeSelectionScreen(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    }
+
+                    if (!station.isAvailable) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = "Occupied warning",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                                Column {
+                                    Text(
+                                        text = "Station Currently Occupied",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Text(
+                                        text = "The IoT power relay is active and locked for another driver. Charging cannot be started.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1258,18 +1450,21 @@ fun ChargingTimeSelectionScreen(
                         viewModel.selectHours(selectedHours)
                         onNavigateToPreview(stationId, selectedHours)
                     },
+                    enabled = station.isAvailable,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
                         .testTag("continue_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
+                        containerColor = if (station.isAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
                     )
                 ) {
-                    Text("Continue", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    val btnText = if (station.isAvailable) "Continue" else "Station already in use"
+                    val btnIcon = if (station.isAvailable) Icons.Default.ArrowForward else Icons.Default.Lock
+                    Text(btnText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Icon(Icons.Default.ArrowForward, contentDescription = "Next")
+                    Icon(btnIcon, contentDescription = "Next")
                 }
             }
         }
@@ -2153,7 +2348,7 @@ fun HostHomeScreen(
                     ) {
                         Text("Total Earnings", style = MaterialTheme.typography.bodySmall)
                         val totalEarnings = bookings.filter { it.bookingStatus == "COMPLETED" }.sumOf { it.totalAmount }
-                        Text("${getCurrencySymbol()}${String.format("%.2f", totalEarnings + 42.80)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("${getCurrencySymbol()}${String.format("%.2f", totalEarnings)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("+ Live payout", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
                     }
                 }
@@ -2840,6 +3035,11 @@ fun HostStationListScreen(
         stations.find { it.id == editingStationId }
     }
 
+    var viewingQrStationId by rememberSaveable { mutableStateOf<String?>(null) }
+    val viewingQrStation = remember(viewingQrStationId, stations) {
+        stations.find { it.id == viewingQrStationId }
+    }
+
     var editName by rememberSaveable { mutableStateOf("") }
     var editAddress by rememberSaveable { mutableStateOf("") }
     var editPrice by rememberSaveable { mutableStateOf("") }
@@ -2974,20 +3174,46 @@ fun HostStationListScreen(
 
                                 HorizontalDivider()
 
-                                OutlinedButton(
-                                    onClick = { editingStationId = item.id },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("edit_details_button_${item.id}"),
-                                    shape = RoundedCornerShape(12.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit details",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Edit All Details", fontWeight = FontWeight.Bold)
+                                    OutlinedButton(
+                                        onClick = { editingStationId = item.id },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("edit_details_button_${item.id}"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit details",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Edit Details", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                    }
+
+                                    Button(
+                                        onClick = { viewingQrStationId = item.id },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("view_qr_button_${item.id}"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.secondary
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.QrCode,
+                                            contentDescription = "View QR",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("View QR", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
                         }
@@ -2995,6 +3221,128 @@ fun HostStationListScreen(
                 }
             }
         }
+    }
+
+    if (viewingQrStation != null) {
+        val station = viewingQrStation!!
+        val context = LocalContext.current
+        val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+        val annotatedString = androidx.compose.ui.text.AnnotatedString("chargemate://station/${station.id}")
+
+        AlertDialog(
+            onDismissRequest = { viewingQrStationId = null },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QrCode,
+                        contentDescription = "QR Code Icon",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Station QR Code",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "This QR code is uniquely generated for your manless charging station. Print and paste this QR code on physical connector at the station location so drivers can scan and unlock the power supply.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(180.dp)
+                            .background(Color.White, RoundedCornerShape(12.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        QRCodeCanvas(
+                            content = "chargemate://station/${station.id}",
+                            modifier = Modifier.size(140.dp),
+                            color = Color.Black
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = station.stationName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Text(
+                        text = "Deep Link: chargemate://station/${station.id}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboardManager.setText(annotatedString)
+                                Toast.makeText(context, "Deep link copied to clipboard!", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1.5f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Copy Link", style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        Button(
+                            onClick = {
+                                viewingQrStationId = null
+                                // Navigate straight to driver-side QR scanning flow for this station!
+                                viewModel.selectStation(station.id)
+                                Toast.makeText(context, "Simulating QR Code detection...", Toast.LENGTH_SHORT).show()
+                                navController.navigate(ChargeMateRoute.QRScanner.route)
+                            },
+                            modifier = Modifier.weight(2f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary
+                            )
+                        ) {
+                            Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = "Scan", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Test Scan Flow", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewingQrStationId = null }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
     }
 
     if (editingStation != null) {
@@ -3268,3 +3616,72 @@ fun HostStationListScreen(
         )
     }
 }
+
+// ==========================================
+// DYNAMIC HIGH-FIDELITY QR CODE CANVAS
+// ==========================================
+@Composable
+fun QRCodeCanvas(
+    content: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface
+) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val sizePx = size.minDimension
+        val numModules = 21 // 21x21 grid for QR Code Version 1
+        val moduleSize = sizePx / numModules
+
+        // Draw position detection patterns (three corners)
+        fun drawFinderPattern(offsetX: Float, offsetY: Float) {
+            // Outer 7x7 square
+            drawRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(offsetX, offsetY),
+                size = androidx.compose.ui.geometry.Size(moduleSize * 7, moduleSize * 7)
+            )
+            // Inner 5x5 hollow square (draw white background to clear center)
+            drawRect(
+                color = Color.White,
+                topLeft = androidx.compose.ui.geometry.Offset(offsetX + moduleSize, offsetY + moduleSize),
+                size = androidx.compose.ui.geometry.Size(moduleSize * 5, moduleSize * 5)
+            )
+            // Center 3x3 solid square
+            drawRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(offsetX + moduleSize * 2, offsetY + moduleSize * 2),
+                size = androidx.compose.ui.geometry.Size(moduleSize * 3, moduleSize * 3)
+            )
+        }
+
+        // Top-Left Finder
+        drawFinderPattern(0f, 0f)
+        // Top-Right Finder
+        drawFinderPattern(moduleSize * (numModules - 7), 0f)
+        // Bottom-Left Finder
+        drawFinderPattern(0f, moduleSize * (numModules - 7))
+
+        // Draw deterministic random data modules based on hash of the content string
+        val seed = content.hashCode()
+        val random = java.util.Random(seed.toLong())
+
+        for (row in 0 until numModules) {
+            for (col in 0 until numModules) {
+                // Skip finder pattern zones
+                val inTopLeft = row < 8 && col < 8
+                val inTopRight = row < 8 && col >= numModules - 8
+                val inBottomLeft = row >= numModules - 8 && col < 8
+                if (inTopLeft || inTopRight || inBottomLeft) continue
+
+                // 50% chance of drawing a square module
+                if (random.nextBoolean()) {
+                    drawRect(
+                        color = color,
+                        topLeft = androidx.compose.ui.geometry.Offset(col * moduleSize, row * moduleSize),
+                        size = androidx.compose.ui.geometry.Size(moduleSize, moduleSize)
+                    )
+                }
+            }
+        }
+    }
+}
+

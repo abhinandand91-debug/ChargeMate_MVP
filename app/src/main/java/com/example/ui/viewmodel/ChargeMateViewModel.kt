@@ -78,6 +78,19 @@ class ChargeMateViewModel : ViewModel() {
     private val _authError = MutableStateFlow<String?>(null)
     val authError: StateFlow<String?> = _authError.asStateFlow()
 
+    // EV Compatibility States
+    private val _evModels = MutableStateFlow<List<EVModel>>(emptyList())
+    val evModels: StateFlow<List<EVModel>> = _evModels.asStateFlow()
+
+    private val _evProfiles = MutableStateFlow<List<EVProfile>>(emptyList())
+    val evProfiles: StateFlow<List<EVProfile>> = _evProfiles.asStateFlow()
+
+    private val _selectedEvProfile = MutableStateFlow<EVProfile?>(null)
+    val selectedEvProfile: StateFlow<EVProfile?> = _selectedEvProfile.asStateFlow()
+
+    private val _showOnlyCompatible = MutableStateFlow(false)
+    val showOnlyCompatible: StateFlow<Boolean> = _showOnlyCompatible.asStateFlow()
+
     // Expose stations and bookings dynamically
     private val _stations = MutableStateFlow<List<ChargingStation>>(emptyList())
     val stations: StateFlow<List<ChargingStation>> = _stations.asStateFlow()
@@ -153,6 +166,10 @@ class ChargeMateViewModel : ViewModel() {
                             // Seed/load live server data
                             activeRepository.seedServerData()
                             
+                            if (role == ChargeMateRole.DRIVER) {
+                                loadEVData()
+                            }
+                            
                             android.util.Log.d("ChargeMateViewModel", "Real backend login successful! User: ${user.name}")
                             _isAuthenticating.value = false
                             onResult(true)
@@ -201,6 +218,10 @@ class ChargeMateViewModel : ViewModel() {
                 
                 // Seed server data dynamically upon authorized login success
                 activeRepository.seedServerData()
+                
+                if (role == ChargeMateRole.DRIVER) {
+                    loadEVData()
+                }
                 
                 _isAuthenticating.value = false
                 onResult(true)
@@ -360,6 +381,122 @@ class ChargeMateViewModel : ViewModel() {
             } else {
                 _driverWalletBalance.value += amount
                 android.util.Log.d("ChargeMateViewModel", "Offline Wallet top-up successful: new balance = ${_driverWalletBalance.value}")
+            }
+        }
+    }
+
+    fun loadEVData() {
+        viewModelScope.launch {
+            try {
+                // Load EV Models
+                val models = activeRepository.getEVModels()
+                _evModels.value = models
+                android.util.Log.d("ChargeMateViewModel", "Loaded ${models.size} EV models")
+
+                // Load Driver's EV Profiles if logged in
+                val dId = _driverId.value
+                if (dId.isNotEmpty()) {
+                    val profiles = activeRepository.getEVProfiles(dId)
+                    _evProfiles.value = profiles
+                    android.util.Log.d("ChargeMateViewModel", "Loaded ${profiles.size} EV profiles for driver $dId")
+                    
+                    // Automatically select first profile if none selected
+                    if (_selectedEvProfile.value == null && profiles.isNotEmpty()) {
+                        _selectedEvProfile.value = profiles.first()
+                    } else if (profiles.isEmpty()) {
+                        _selectedEvProfile.value = null
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ChargeMateViewModel", "Error loading EV data", e)
+            }
+        }
+    }
+
+    fun selectEvProfile(profile: EVProfile?) {
+        _selectedEvProfile.value = profile
+        android.util.Log.d("ChargeMateViewModel", "Selected EV profile: ${profile?.brand} ${profile?.model}")
+    }
+
+    fun setShowOnlyCompatible(enabled: Boolean) {
+        _showOnlyCompatible.value = enabled
+        android.util.Log.d("ChargeMateViewModel", "Show only compatible Chargers: $enabled")
+    }
+
+    fun saveEVProfile(brand: String, model: String, variant: String, connectors: List<String>, maxAC: Double, maxDC: Double, onResult: (Boolean) -> Unit) {
+        val dId = _driverId.value
+        if (dId.isEmpty()) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val newProfile = EVProfile(
+                id = "", // set by repo
+                userId = dId,
+                brand = brand,
+                model = model,
+                variant = variant,
+                connectors = connectors,
+                maxACPowerKw = maxAC,
+                maxDCPowerKw = maxDC
+            )
+            val result = activeRepository.createEVProfile(newProfile)
+            if (result != null) {
+                loadEVData()
+                onResult(true)
+            } else {
+                onResult(false)
+            }
+        }
+    }
+
+    fun updateEVProfile(profileId: String, brand: String, model: String, variant: String, connectors: List<String>, maxAC: Double, maxDC: Double, onResult: (Boolean) -> Unit) {
+        val dId = _driverId.value
+        if (dId.isEmpty()) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val updatedProfile = EVProfile(
+                id = profileId,
+                userId = dId,
+                brand = brand,
+                model = model,
+                variant = variant,
+                connectors = connectors,
+                maxACPowerKw = maxAC,
+                maxDCPowerKw = maxDC
+            )
+            val result = activeRepository.updateEVProfile(updatedProfile)
+            if (result != null) {
+                loadEVData()
+                // Update selected profile if it was the one modified
+                if (_selectedEvProfile.value?.id == profileId) {
+                    _selectedEvProfile.value = result
+                }
+                onResult(true)
+            } else {
+                onResult(false)
+            }
+        }
+    }
+
+    fun deleteEVProfile(profileId: String, onResult: (Boolean) -> Unit) {
+        val dId = _driverId.value
+        if (dId.isEmpty()) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val success = activeRepository.deleteEVProfile(profileId, dId)
+            if (success) {
+                loadEVData()
+                if (_selectedEvProfile.value?.id == profileId) {
+                    _selectedEvProfile.value = null
+                }
+                onResult(true)
+            } else {
+                onResult(false)
             }
         }
     }

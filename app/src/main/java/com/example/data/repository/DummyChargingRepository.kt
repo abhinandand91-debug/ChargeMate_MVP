@@ -2,6 +2,8 @@ package com.example.data.repository
 
 import com.example.data.model.chargemate.ChargingStation
 import com.example.data.model.chargemate.ChargingBooking
+import com.example.data.model.chargemate.EVModel
+import com.example.data.model.chargemate.EVProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -163,18 +165,87 @@ class DummyChargingRepository : ChargingRepository {
         val currentBookings = _bookings.value.toMutableList()
         val index = currentBookings.indexOfFirst { it.id == bookingId }
         return if (index != -1) {
-            val updatedBooking = currentBookings[index].copy(bookingStatus = newStatus)
+            val booking = currentBookings[index]
+            val updatedBooking = booking.copy(bookingStatus = newStatus)
             currentBookings[index] = updatedBooking
             _bookings.value = currentBookings
+
+            // Automatically update station's availability
+            val currentStations = _stations.value.toMutableList()
+            val sIndex = currentStations.indexOfFirst { it.id == booking.stationId }
+            if (sIndex != -1) {
+                val isAvail = when (newStatus) {
+                    "APPROVED" -> false // Active charging starts, station becomes occupied (Busy)
+                    "COMPLETED", "CANCELLED" -> true // Charging stops/locks, station becomes free again
+                    else -> currentStations[sIndex].isAvailable
+                }
+                currentStations[sIndex] = currentStations[sIndex].copy(isAvailable = isAvail)
+                _stations.value = currentStations
+            }
             true
         } else {
             false
         }
     }
 
+    private val _evModels = listOf(
+        EVModel("tata_nexon_ev", "Tata", "Nexon EV", "MR/LR", listOf("Type2", "CCS2"), 7.2, 50.0),
+        EVModel("tata_punch_ev", "Tata", "Punch EV", "Standard/LR", listOf("Type2", "CCS2"), 7.2, 50.0),
+        EVModel("mg_zs_ev", "MG", "ZS EV", "India", listOf("Type2", "CCS2"), 7.4, 50.0),
+        EVModel("mg_windsor_ev", "MG", "Windsor EV", "India", listOf("Type2", "CCS2"), 7.4, 50.0),
+        EVModel("mahindra_xuv400", "Mahindra", "XUV400 EV", "EC/EL", listOf("Type2", "CCS2"), 7.2, 50.0),
+        EVModel("hyundai_kona_ev", "Hyundai", "Kona Electric", "India", listOf("Type2", "CCS2"), 7.2, 50.0)
+    )
+
+    private val _evProfiles = mutableListOf<EVProfile>()
+
     override fun clearAllData() {
         _stations.value = emptyList()
         _bookings.value = emptyList()
+        synchronized(_evProfiles) {
+            _evProfiles.clear()
+        }
+    }
+
+    override suspend fun getEVModels(): List<EVModel> {
+        return _evModels
+    }
+
+    override suspend fun getEVProfiles(userId: String): List<EVProfile> {
+        return synchronized(_evProfiles) {
+            _evProfiles.filter { it.userId == userId }
+        }
+    }
+
+    override suspend fun createEVProfile(profile: EVProfile): EVProfile? {
+        val finalProfile = profile.copy(id = "profile_${UUID.randomUUID().toString().take(6)}")
+        synchronized(_evProfiles) {
+            _evProfiles.add(finalProfile)
+        }
+        return finalProfile
+    }
+
+    override suspend fun updateEVProfile(profile: EVProfile): EVProfile? {
+        synchronized(_evProfiles) {
+            val index = _evProfiles.indexOfFirst { it.id == profile.id && it.userId == profile.userId }
+            if (index != -1) {
+                _evProfiles[index] = profile
+                return profile
+            }
+        }
+        return null
+    }
+
+    override suspend fun deleteEVProfile(profileId: String, userId: String): Boolean {
+        return synchronized(_evProfiles) {
+            val index = _evProfiles.indexOfFirst { it.id == profileId && it.userId == userId }
+            if (index != -1) {
+                _evProfiles.removeAt(index)
+                true
+            } else {
+                false
+            }
+        }
     }
 
     override suspend fun seedServerData() {

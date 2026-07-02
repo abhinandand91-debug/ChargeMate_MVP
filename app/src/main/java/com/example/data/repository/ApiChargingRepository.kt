@@ -2,6 +2,8 @@ package com.example.data.repository
 
 import com.example.data.model.chargemate.ChargingStation
 import com.example.data.model.chargemate.ChargingBooking
+import com.example.data.model.chargemate.EVModel
+import com.example.data.model.chargemate.EVProfile
 import com.example.data.network.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -310,6 +312,72 @@ class ApiChargingRepository : ChargingRepository {
             }
         } catch (e: Exception) {
             android.util.Log.e("ApiChargingRepository", "seedServerData network exception", e)
+        }
+    }
+
+    override suspend fun getEVModels(): List<EVModel> {
+        return try {
+            val response = NetworkClient.apiService.getEVModels()
+            if (response.isSuccessful && response.body() != null) {
+                response.body()!!
+            } else {
+                emptyList()
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ApiChargingRepository", "getEVModels failed", e)
+            emptyList()
+        }
+    }
+
+    override suspend fun getEVProfiles(userId: String): List<EVProfile> {
+        return try {
+            val response = NetworkClient.apiService.getEVProfiles("Bearer $authToken")
+            if (response.isSuccessful && response.body() != null) {
+                response.body()!!
+            } else {
+                emptyList()
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ApiChargingRepository", "getEVProfiles failed", e)
+            emptyList()
+        }
+    }
+
+    override suspend fun createEVProfile(profile: EVProfile): EVProfile? {
+        return try {
+            val response = NetworkClient.apiService.createEVProfile("Bearer $authToken", profile)
+            if (response.isSuccessful) {
+                response.body()
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ApiChargingRepository", "createEVProfile failed", e)
+            null
+        }
+    }
+
+    override suspend fun updateEVProfile(profile: EVProfile): EVProfile? {
+        return try {
+            val response = NetworkClient.apiService.updateEVProfile("Bearer $authToken", profile.id, profile)
+            if (response.isSuccessful) {
+                response.body()
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ApiChargingRepository", "updateEVProfile failed", e)
+            null
+        }
+    }
+
+    override suspend fun deleteEVProfile(profileId: String, userId: String): Boolean {
+        return try {
+            val response = NetworkClient.apiService.deleteEVProfile("Bearer $authToken", profileId)
+            response.isSuccessful
+        } catch (e: Exception) {
+            android.util.Log.e("ApiChargingRepository", "deleteEVProfile failed", e)
+            false
         }
     }
 }

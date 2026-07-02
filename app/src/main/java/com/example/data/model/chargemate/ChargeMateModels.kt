@@ -1,5 +1,7 @@
 package com.example.data.model.chargemate
 
+import com.squareup.moshi.JsonClass
+
 /**
  * User data model for the ChargeMate EV charging MVP application.
  */
@@ -59,4 +61,33 @@ data class ChargingBooking(
     val totalAmount: Double = selectedHours * pricePerHour,
     val bookingStatus: String = "PENDING", // Can be: PENDING, APPROVED, COMPLETED, CANCELLED
     val createdAt: String? = null
+)
+
+/**
+ * EV Model specifications seeded from backend or JSON.
+ */
+@JsonClass(generateAdapter = true)
+data class EVModel(
+    val id: String,
+    val brand: String,
+    val model: String,
+    val variant: String,
+    val connectors: List<String>,
+    val maxACPowerKw: Double,
+    val maxDCPowerKw: Double
+)
+
+/**
+ * Driver's custom EV Profile containing specifications.
+ */
+@JsonClass(generateAdapter = true)
+data class EVProfile(
+    val id: String,
+    val userId: String,
+    val brand: String,
+    val model: String,
+    val variant: String,
+    val connectors: List<String>,
+    val maxACPowerKw: Double,
+    val maxDCPowerKw: Double
 )

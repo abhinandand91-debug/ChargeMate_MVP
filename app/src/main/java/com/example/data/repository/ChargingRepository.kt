@@ -2,6 +2,8 @@ package com.example.data.repository
 
 import com.example.data.model.chargemate.ChargingStation
 import com.example.data.model.chargemate.ChargingBooking
+import com.example.data.model.chargemate.EVModel
+import com.example.data.model.chargemate.EVProfile
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -89,6 +91,31 @@ interface ChargingRepository {
      * Clear all current cached data representing server reset.
      */
     fun clearAllData()
+
+    /**
+     * Fetch all available EV models.
+     */
+    suspend fun getEVModels(): List<EVModel>
+
+    /**
+     * Fetch all saved EV profiles for a driver.
+     */
+    suspend fun getEVProfiles(userId: String): List<EVProfile>
+
+    /**
+     * Create a new EV profile.
+     */
+    suspend fun createEVProfile(profile: EVProfile): EVProfile?
+
+    /**
+     * Update an existing EV profile.
+     */
+    suspend fun updateEVProfile(profile: EVProfile): EVProfile?
+
+    /**
+     * Delete an existing EV profile.
+     */
+    suspend fun deleteEVProfile(profileId: String, userId: String): Boolean
 
     /**
      * Seed initial mock data representing loaded items from the backend server.

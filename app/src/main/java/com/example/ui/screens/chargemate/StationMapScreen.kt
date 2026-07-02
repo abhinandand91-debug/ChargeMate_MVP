@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -31,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.chargemate.ChargingStation
+import com.example.data.model.chargemate.EVModel
+import com.example.data.model.chargemate.EVProfile
 import com.example.data.network.MapsApiKeyProvider
 import com.example.data.repository.DirectionsRepository
 import com.example.data.repository.RouteDetails
@@ -55,12 +59,40 @@ import com.example.data.model.chargemate.ChargingBooking
 fun StationMapScreen(
     viewModel: ChargeMateViewModel,
     onSelectStation: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateToScanner: (() -> Unit)? = null,
+    onNavigateToList: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val stations by viewModel.stations.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
+    val showOnlyCompatible by viewModel.showOnlyCompatible.collectAsState()
+    val selectedEvProfile by viewModel.selectedEvProfile.collectAsState()
+    val evProfiles by viewModel.evProfiles.collectAsState()
+    var showProfilesManager by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.loadEVData()
+    }
+
+    val filteredStations = remember(stations, showOnlyCompatible, selectedEvProfile) {
+        if (showOnlyCompatible && selectedEvProfile != null) {
+            stations.filter { station ->
+                val stationConnector = station.chargerType.replace(" ", "").lowercase()
+                val connectorMatches = selectedEvProfile!!.connectors.any { 
+                    it.replace(" ", "").lowercase() == stationConnector 
+                }
+                if (!connectorMatches) return@filter false
+
+                val isDC = station.chargerType.contains("CCS", ignoreCase = true) || station.chargerType.contains("DC", ignoreCase = true)
+                val maxPower = if (!isDC) selectedEvProfile!!.maxACPowerKw else selectedEvProfile!!.maxDCPowerKw
+                station.powerKw <= maxPower
+            }
+        } else {
+            stations
+        }
+    }
 
     // Location Permission state
     val locationPermissionState = rememberMultiplePermissionsState(
@@ -161,7 +193,7 @@ fun StationMapScreen(
             }
 
             // Add markers for all stations
-            stations.forEach { station ->
+            filteredStations.forEach { station ->
                 val stationLatLng = LatLng(station.latitude, station.longitude)
                 val occupiedBooking = bookings.find { it.stationId == station.id && it.bookingStatus == "APPROVED" }
                 val isAvailable = occupiedBooking == null
@@ -210,54 +242,111 @@ fun StationMapScreen(
             }
         }
 
-        // Overlay: Header with back button
-        Row(
+        // Overlay: Top controls grouped in a column
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .align(Alignment.TopCenter)
         ) {
-            IconButton(
-                onClick = onBack,
+            // Overlay: Header with back button and quick actions
+            Row(
                 modifier = Modifier
-                    .size(48.dp)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
-                    .testTag("map_back_button")
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Surface(
-                tonalElevation = 4.dp,
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
+                        .testTag("map_back_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Map,
-                        contentDescription = "Map view",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Peer Charger Map",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
+
+                Surface(
+                    tonalElevation = 4.dp,
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Map,
+                            contentDescription = "Map view",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Peer Charger Map",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (onNavigateToScanner != null) {
+                    IconButton(
+                        onClick = onNavigateToScanner,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f), RoundedCornerShape(12.dp))
+                            .testTag("map_scanner_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = "Scan QR",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+
+                if (onNavigateToList != null) {
+                    IconButton(
+                        onClick = onNavigateToList,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f), RoundedCornerShape(12.dp))
+                            .testTag("map_list_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FormatListBulleted,
+                            contentDescription = "View List",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
             }
+
+            // EV Filter Control Panel
+            EVFilterControlPanel(
+                showOnlyCompatible = showOnlyCompatible,
+                selectedProfile = selectedEvProfile,
+                profiles = evProfiles,
+                onToggleCompatible = { viewModel.setShowOnlyCompatible(it) },
+                onSelectProfile = { viewModel.selectEvProfile(it) },
+                onManageProfiles = { showProfilesManager = true }
+            )
+        }
+
+        if (showProfilesManager) {
+            EVProfilesManagerDialog(
+                viewModel = viewModel,
+                onDismiss = { showProfilesManager = false }
+            )
         }
 
         // Overlay: Bottom Slider Sheet for Selected Station OR horizontal list of stations
@@ -302,7 +391,7 @@ fun StationMapScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(stations) { station ->
+                        items(filteredStations) { station ->
                             val distanceKm = if (driverLocation != null) {
                                 calculateDistance(
                                     driverLocation!!.latitude, driverLocation!!.longitude,
@@ -419,6 +508,11 @@ fun StationMapScreen(
                                                 color = MaterialTheme.colorScheme.secondary
                                             )
                                         }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        StationCompatibilityBadge(
+                                            station = station,
+                                            selectedProfile = selectedEvProfile
+                                        )
                                     }
                                 }
                             }
@@ -549,6 +643,50 @@ fun StationMapScreen(
                             }
 
                             Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+                            // EV Compatibility Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ElectricCar,
+                                        contentDescription = "EV Profile Compatibility",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "EV COMPATIBILITY",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = if (selectedEvProfile != null) {
+                                                "${selectedEvProfile!!.brand} ${selectedEvProfile!!.model}"
+                                            } else {
+                                                "No EV Profile Selected"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                
+                                StationCompatibilityBadge(
+                                    station = station,
+                                    selectedProfile = selectedEvProfile
+                                )
+                            }
 
                             // Specs & route details
                             Row(
@@ -687,5 +825,548 @@ private fun getRemainingOccupiedTimeText(booking: ChargingBooking?): String {
         }
     } catch (e: Exception) {
         "Occupied (${booking.selectedHours} hrs)"
+    }
+}
+
+enum class CompatibilityResult {
+    NoProfile, Compatible, IncompatibleConnector, PowerExceeded
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EVFilterControlPanel(
+    showOnlyCompatible: Boolean,
+    selectedProfile: EVProfile?,
+    profiles: List<EVProfile>,
+    onToggleCompatible: (Boolean) -> Unit,
+    onSelectProfile: (EVProfile?) -> Unit,
+    onManageProfiles: () -> Unit
+) {
+    var dropdownExpanded by remember { mutableStateOf(false) }
+
+    Surface(
+        tonalElevation = 6.dp,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            // EV Profile Selector with Dropdown
+            Box {
+                InputChip(
+                    selected = selectedProfile != null,
+                    onClick = { dropdownExpanded = true },
+                    label = {
+                        Text(
+                            text = if (selectedProfile != null) {
+                                "${selectedProfile.brand} ${selectedProfile.model}"
+                            } else {
+                                "No EV Selected"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = "Select EV Profile"
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.DirectionsCar,
+                            contentDescription = "EV Car",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    colors = InputChipDefaults.inputChipColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f)
+                    ),
+                    modifier = Modifier.testTag("map_ev_profile_chip")
+                )
+
+                DropdownMenu(
+                    expanded = dropdownExpanded,
+                    onDismissRequest = { dropdownExpanded = false }
+                ) {
+                    if (profiles.isEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("No EV profiles saved") },
+                            onClick = {
+                                dropdownExpanded = false
+                                onManageProfiles()
+                            }
+                        )
+                    } else {
+                        profiles.forEach { profile ->
+                            DropdownMenuItem(
+                                text = { Text("${profile.brand} ${profile.model} (${profile.variant})") },
+                                onClick = {
+                                    onSelectProfile(profile)
+                                    dropdownExpanded = false
+                                }
+                            )
+                        }
+                    }
+                    Divider()
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Manage",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Manage EV Profiles")
+                            }
+                        },
+                        onClick = {
+                            dropdownExpanded = false
+                            onManageProfiles()
+                        },
+                        modifier = Modifier.testTag("map_manage_ev_dropdown_item")
+                    )
+                }
+            }
+
+            // Show Only Compatible Switch Chip
+            FilterChip(
+                selected = showOnlyCompatible,
+                onClick = { onToggleCompatible(!showOnlyCompatible) },
+                label = {
+                    Text(
+                        text = "Show Compatible Only",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                leadingIcon = if (showOnlyCompatible) {
+                    {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else {
+                    null
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier.testTag("map_compatibility_toggle_chip")
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EVProfilesManagerDialog(
+    viewModel: ChargeMateViewModel,
+    onDismiss: () -> Unit
+) {
+    val profiles by viewModel.evProfiles.collectAsState()
+    val models by viewModel.evModels.collectAsState()
+    val selectedProfile by viewModel.selectedEvProfile.collectAsState()
+
+    var isAddingNew by remember { mutableStateOf(false) }
+    var selectedModelToQuickAdd by remember { mutableStateOf<EVModel?>(null) }
+
+    // Custom Form States
+    var brand by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    var variant by remember { mutableStateOf("") }
+    var maxACPowerKw by remember { mutableStateOf("7.2") }
+    var maxDCPowerKw by remember { mutableStateOf("50.0") }
+    var selectedConnectors by remember { mutableStateOf(setOf("Type2", "CCS2")) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DirectionsCar,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = if (isAddingNew) "Add EV Profile" else "My EV Profiles",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (!isAddingNew) {
+                    // List existing profiles
+                    if (profiles.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DirectionsCar,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Text(
+                                    text = "No EV Profiles saved.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Add your EV to filter compatible chargers.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+                    } else {
+                        profiles.forEach { profile ->
+                            val isSelected = selectedProfile?.id == profile.id
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.selectEvProfile(profile) }
+                                    .testTag("ev_profile_card_${profile.id}"),
+                                border = if (isSelected) {
+                                    BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                                } else {
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                                },
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    }
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${profile.brand} ${profile.model}",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Variant: ${profile.variant}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Connectors: ${profile.connectors.joinToString(", ")}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Max AC: ${profile.maxACPowerKw} kW | Max DC: ${profile.maxDCPowerKw} kW",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = "Selected Active Profile",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                        
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.deleteEVProfile(profile.id) { }
+                                            },
+                                            modifier = Modifier.testTag("delete_ev_profile_${profile.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete Profile",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Form to Add New Profile
+                    Text(
+                        text = "Quick Add from Popular EV Models:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    
+                    // Horizontal Scroll of seed models
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(models) { seed ->
+                            val isChosen = selectedModelToQuickAdd?.id == seed.id
+                            FilterChip(
+                                selected = isChosen,
+                                onClick = {
+                                    selectedModelToQuickAdd = seed
+                                    brand = seed.brand
+                                    model = seed.model
+                                    variant = seed.variant
+                                    maxACPowerKw = seed.maxACPowerKw.toString()
+                                    maxDCPowerKw = seed.maxDCPowerKw.toString()
+                                    selectedConnectors = seed.connectors.toSet()
+                                },
+                                label = { Text("${seed.brand} ${seed.model}") }
+                            )
+                        }
+                    }
+                    
+                    Divider(modifier = Modifier.padding(vertical = 4.dp))
+                    
+                    // Custom specification fields
+                    OutlinedTextField(
+                        value = brand,
+                        onValueChange = { brand = it },
+                        label = { Text("Brand (e.g., Tata)") },
+                        modifier = Modifier.fillMaxWidth().testTag("ev_form_brand"),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        label = { Text("Model (e.g., Nexon EV)") },
+                        modifier = Modifier.fillMaxWidth().testTag("ev_form_model"),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = variant,
+                        onValueChange = { variant = it },
+                        label = { Text("Variant (e.g., Max / LR)") },
+                        modifier = Modifier.fillMaxWidth().testTag("ev_form_variant"),
+                        singleLine = true
+                    )
+                    
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = maxACPowerKw,
+                            onValueChange = { maxACPowerKw = it },
+                            label = { Text("Max AC (kW)") },
+                            modifier = Modifier.weight(1f).testTag("ev_form_max_ac"),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = maxDCPowerKw,
+                            onValueChange = { maxDCPowerKw = it },
+                            label = { Text("Max DC (kW)") },
+                            modifier = Modifier.weight(1f).testTag("ev_form_max_dc"),
+                            singleLine = true
+                        )
+                    }
+                    
+                    Text(
+                        text = "Supported Connectors:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Type2", "CCS2", "Type1", "CHAdeMO").forEach { conn ->
+                            val isSupported = selectedConnectors.contains(conn)
+                            FilterChip(
+                                selected = isSupported,
+                                onClick = {
+                                    selectedConnectors = if (isSupported) {
+                                        selectedConnectors - conn
+                                    } else {
+                                        selectedConnectors + conn
+                                    }
+                                },
+                                label = { Text(conn) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!isAddingNew) {
+                Button(
+                    onClick = {
+                        isAddingNew = true
+                        brand = ""
+                        model = ""
+                        variant = ""
+                        maxACPowerKw = "7.2"
+                        maxDCPowerKw = "50.0"
+                        selectedConnectors = setOf("Type2", "CCS2")
+                        selectedModelToQuickAdd = null
+                    },
+                    modifier = Modifier.testTag("dialog_add_new_ev_button")
+                ) {
+                    Icon(imageVector = Icons.Default.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add EV")
+                }
+            } else {
+                Button(
+                    onClick = {
+                        if (brand.isNotBlank() && model.isNotBlank()) {
+                            viewModel.saveEVProfile(
+                                brand = brand.trim(),
+                                model = model.trim(),
+                                variant = variant.trim(),
+                                connectors = selectedConnectors.toList(),
+                                maxAC = maxACPowerKw.toDoubleOrNull() ?: 7.2,
+                                maxDC = maxDCPowerKw.toDoubleOrNull() ?: 50.0
+                            ) { success ->
+                                if (success) {
+                                    isAddingNew = false
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("dialog_save_ev_button")
+                ) {
+                    Text("Save")
+                }
+            }
+        },
+        dismissButton = {
+            if (!isAddingNew) {
+                TextButton(onClick = onDismiss, modifier = Modifier.testTag("dialog_close_button")) {
+                    Text("Close")
+                }
+            } else {
+                TextButton(onClick = { isAddingNew = false }) {
+                    Text("Cancel")
+                }
+            }
+        }
+    )
+}
+
+@Composable
+fun StationCompatibilityBadge(
+    station: ChargingStation,
+    selectedProfile: EVProfile?,
+    modifier: Modifier = Modifier
+) {
+    if (selectedProfile == null) {
+        Box(
+            modifier = modifier
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = "No EV Selected",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        return
+    }
+
+    val result = remember(station, selectedProfile) {
+        val stationConnector = station.chargerType.replace(" ", "").lowercase()
+        val connectorMatches = selectedProfile.connectors.any { 
+            it.replace(" ", "").lowercase() == stationConnector 
+        }
+        if (!connectorMatches) {
+            CompatibilityResult.IncompatibleConnector
+        } else {
+            val isDC = station.chargerType.contains("CCS", ignoreCase = true) || station.chargerType.contains("DC", ignoreCase = true)
+            val maxPower = if (!isDC) selectedProfile.maxACPowerKw else selectedProfile.maxDCPowerKw
+            if (station.powerKw > maxPower) {
+                CompatibilityResult.PowerExceeded
+            } else {
+                CompatibilityResult.Compatible
+            }
+        }
+    }
+
+    val (bg, fg, label) = when (result) {
+        CompatibilityResult.Compatible -> Triple(
+            successContainerColors(),
+            successContentColors(),
+            "Compatible with your EV"
+        )
+        CompatibilityResult.IncompatibleConnector -> Triple(
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
+            MaterialTheme.colorScheme.onErrorContainer,
+            "Incompatible (Connector)"
+        )
+        CompatibilityResult.PowerExceeded -> Triple(
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
+            MaterialTheme.colorScheme.onErrorContainer,
+            "Incompatible (Power Limit)"
+        )
+        else -> Triple(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            "Incompatible"
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .background(bg, RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            fontWeight = FontWeight.Bold
+        )
     }
 }

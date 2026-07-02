@@ -293,6 +293,20 @@ app.patch('/api/v1/bookings/:id/status', requireAuth, (req, res) => {
 
     bookings[bookingIndex].bookingStatus = bookingStatus;
     console.log(`Updated booking status for ${req.params.id} to ${bookingStatus}`);
+    
+    // Automatically update associated station's availability based on booking status
+    const stationId = bookings[bookingIndex].stationId;
+    const stationIndex = stations.findIndex(s => s.id === stationId);
+    if (stationIndex !== -1) {
+        if (bookingStatus === "APPROVED") {
+            stations[stationIndex].isAvailable = false;
+            console.log(`[IoT TRIGGER] Starting power supply relay for Station ${stationId}. Status set to BUSY (In Use).`);
+        } else if (bookingStatus === "COMPLETED" || bookingStatus === "CANCELLED") {
+            stations[stationIndex].isAvailable = true;
+            console.log(`[IoT TRIGGER] Stopping/locking power supply relay for Station ${stationId}. Status set to AVAILABLE.`);
+        }
+    }
+
     res.json({
         success: true,
         bookingId: req.params.id,
@@ -333,6 +347,143 @@ app.post('/api/v1/wallet/topup', requireAuth, (req, res) => {
         success: true,
         walletBalance: walletBalances[targetUserId]
     });
+});
+
+
+// ==========================================
+// 5. SMART EV COMPATIBILITY SERVICE
+// ==========================================
+const evModels = [
+  {
+    "id": "tata_nexon_ev",
+    "brand": "Tata",
+    "model": "Nexon EV",
+    "variant": "MR/LR",
+    "connectors": ["Type2", "CCS2"],
+    "maxACPowerKw": 7.2,
+    "maxDCPowerKw": 50
+  },
+  {
+    "id": "tata_punch_ev",
+    "brand": "Tata",
+    "model": "Punch EV",
+    "variant": "Standard/LR",
+    "connectors": ["Type2", "CCS2"],
+    "maxACPowerKw": 7.2,
+    "maxDCPowerKw": 50
+  },
+  {
+    "id": "mg_zs_ev",
+    "brand": "MG",
+    "model": "ZS EV",
+    "variant": "India",
+    "connectors": ["Type2", "CCS2"],
+    "maxACPowerKw": 7.4,
+    "maxDCPowerKw": 50
+  },
+  {
+    "id": "mg_windsor_ev",
+    "brand": "MG",
+    "model": "Windsor EV",
+    "variant": "India",
+    "connectors": ["Type2", "CCS2"],
+    "maxACPowerKw": 7.4,
+    "maxDCPowerKw": 50
+  },
+  {
+    "id": "mahindra_xuv400",
+    "brand": "Mahindra",
+    "model": "XUV400 EV",
+    "variant": "EC/EL",
+    "connectors": ["Type2", "CCS2"],
+    "maxACPowerKw": 7.2,
+    "maxDCPowerKw": 50
+  },
+  {
+    "id": "hyundai_kona_ev",
+    "brand": "Hyundai",
+    "model": "Kona Electric",
+    "variant": "India",
+    "connectors": ["Type2", "CCS2"],
+    "maxACPowerKw": 7.2,
+    "maxDCPowerKw": 50
+  }
+];
+
+let evProfiles = []; // Array of EVProfile objects
+
+app.get('/ev-models', (req, res) => {
+    res.json(evModels);
+});
+
+app.get('/driver/ev-profiles', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const profiles = evProfiles.filter(p => p.userId === userId);
+    res.json(profiles);
+});
+
+app.post('/driver/ev-profiles', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const { brand, model, variant, connectors, maxACPowerKw, maxDCPowerKw } = req.body;
+    
+    const newProfile = {
+        id: `profile_${Date.now()}`,
+        userId: userId,
+        brand: brand || "Generic",
+        model: model || "EV",
+        variant: variant || "Standard",
+        connectors: connectors || ["Type2", "CCS2"],
+        maxACPowerKw: parseFloat(maxACPowerKw) || 7.2,
+        maxDCPowerKw: parseFloat(maxDCPowerKw) || 50
+    };
+    
+    evProfiles.push(newProfile);
+    console.log(`New EV Profile added for user ${userId}: ${newProfile.brand} ${newProfile.model}`);
+    res.status(201).json(newProfile);
+});
+
+app.put('/driver/ev-profiles/:id', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const profileId = req.params.id;
+    const { brand, model, variant, connectors, maxACPowerKw, maxDCPowerKw } = req.body;
+    
+    const profileIndex = evProfiles.findIndex(p => p.id === profileId && p.userId === userId);
+    if (profileIndex === -1) {
+        return res.status(404).json({
+            success: false,
+            message: "Profile not found or not owned by user"
+        });
+    }
+    
+    evProfiles[profileIndex] = {
+        ...evProfiles[profileIndex],
+        brand: brand !== undefined ? brand : evProfiles[profileIndex].brand,
+        model: model !== undefined ? model : evProfiles[profileIndex].model,
+        variant: variant !== undefined ? variant : evProfiles[profileIndex].variant,
+        connectors: connectors !== undefined ? connectors : evProfiles[profileIndex].connectors,
+        maxACPowerKw: maxACPowerKw !== undefined ? parseFloat(maxACPowerKw) : evProfiles[profileIndex].maxACPowerKw,
+        maxDCPowerKw: maxDCPowerKw !== undefined ? parseFloat(maxDCPowerKw) : evProfiles[profileIndex].maxDCPowerKw
+    };
+    
+    console.log(`EV Profile updated: ${profileId}`);
+    res.json(evProfiles[profileIndex]);
+});
+
+app.delete('/driver/ev-profiles/:id', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const profileId = req.params.id;
+    
+    const profileIndex = evProfiles.findIndex(p => p.id === profileId && p.userId === userId);
+    if (profileIndex === -1) {
+        return res.status(404).json({
+            success: false,
+            message: "Profile not found or not owned by user"
+        });
+    }
+    
+    evProfiles.splice(profileIndex, 1);
+    console.log(`EV Profile deleted: ${profileId}`);
+    res.json({ success: true, message: "Profile deleted successfully" });
 });
 
 // Start Server
