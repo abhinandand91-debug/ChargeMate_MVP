@@ -688,6 +688,59 @@ fun StationMapScreen(
                                 )
                             }
 
+                            // Steps/Workflow Guidance Box to match physical charger booking model
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "How to Start Charging",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Navigation,
+                                            contentDescription = "Step 1",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "1. Navigate to the station using GPS",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.QrCodeScanner,
+                                            contentDescription = "Step 2",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "2. Arrive and scan printed QR code to unlock connector",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
                             // Specs & route details
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -754,20 +807,28 @@ fun StationMapScreen(
                                     Text("Navigate", fontWeight = FontWeight.Bold)
                                 }
 
-                                // View station booking button
+                                // Interactive Scan QR button (driver has to scan physically to unlock charger)
                                 Button(
-                                    onClick = { onSelectStation(station.id) },
+                                    onClick = { onNavigateToScanner?.invoke() },
                                     enabled = isAvailable,
                                     modifier = Modifier
                                         .weight(1.2f)
                                         .height(50.dp)
-                                        .testTag("sheet_view_station_button"),
+                                        .testTag("sheet_scan_qr_button"),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary
+                                        containerColor = if (isAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
                                     )
                                 ) {
-                                    Text("View Station", fontWeight = FontWeight.Bold)
+                                    val btnIcon = if (isAvailable) Icons.Default.QrCodeScanner else Icons.Default.Lock
+                                    val btnText = if (isAvailable) "Scan QR to Unlock" else "Station Occupied"
+                                    Icon(
+                                        imageVector = btnIcon, 
+                                        contentDescription = btnText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(btnText, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
