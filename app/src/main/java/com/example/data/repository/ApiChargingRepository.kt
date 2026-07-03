@@ -252,6 +252,41 @@ class ApiChargingRepository : ChargingRepository {
         }
     }
 
+    override suspend fun createHoldBooking(stationId: String): Boolean {
+        android.util.Log.d("ApiChargingRepository", "createHoldBooking called for station: $stationId")
+        return try {
+            val response = NetworkClient.apiService.createHoldBooking(
+                token = "Bearer $authToken",
+                request = CreateHoldRequest(stationId)
+            )
+            if (response.isSuccessful && response.body() != null) {
+                val apiBooking = response.body()!!
+                val booking = ChargingBooking(
+                    id = apiBooking.id,
+                    driverId = apiBooking.driverId,
+                    stationId = apiBooking.stationId,
+                    selectedHours = apiBooking.selectedHours,
+                    pricePerHour = apiBooking.pricePerHour,
+                    totalAmount = apiBooking.totalAmount,
+                    bookingStatus = apiBooking.bookingStatus,
+                    createdAt = apiBooking.createdAt
+                )
+                val current = _bookings.value.toMutableList()
+                current.removeAll { it.id == booking.id || (it.stationId == stationId && it.bookingStatus == "HOLD") }
+                current.add(booking)
+                _bookings.value = current
+                android.util.Log.d("ApiChargingRepository", "Successfully created HOLD booking on server: ${booking.id}")
+                true
+            } else {
+                android.util.Log.e("ApiChargingRepository", "Create HOLD booking failed on server: ${response.code()}")
+                false
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ApiChargingRepository", "Create HOLD booking exception", e)
+            false
+        }
+    }
+
     override suspend fun updateBookingStatus(bookingId: String, newStatus: String): Boolean {
         android.util.Log.d("ApiChargingRepository", "updateBookingStatus called: bookingId=$bookingId, status=$newStatus")
         return try {

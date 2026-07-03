@@ -1304,6 +1304,12 @@ fun ChargingTimeSelectionScreen(
     val station = remember(stationId) { viewModel.repository.getStationById(stationId) }
     var selectedHours by remember { mutableStateOf(1.0) }
 
+    LaunchedEffect(stationId) {
+        viewModel.createHoldBooking(stationId) { success ->
+            android.util.Log.d("ChargingTimeSelectionScreen", "Created HOLD booking: success=$success")
+        }
+    }
+
     if (station == null) {
         Column(
             modifier = Modifier.fillMaxSize(),

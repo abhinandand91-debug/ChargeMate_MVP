@@ -171,8 +171,17 @@ app.get('/api/v1/stations/:id/qr-validate', requireAuth, (req, res) => {
         });
     }
 
-    // Check if there's any active booking (PENDING or APPROVED)
-    const activeBooking = bookings.find(b => b.stationId === req.params.id && (b.bookingStatus === "PENDING" || b.bookingStatus === "APPROVED"));
+    // Check if there's any active booking (PENDING, APPROVED, or unexpired HOLD)
+    const now = Date.now();
+    const activeBooking = bookings.find(b => {
+        if (b.stationId !== req.params.id) return false;
+        if (b.bookingStatus === "PENDING" || b.bookingStatus === "APPROVED") return true;
+        if (b.bookingStatus === "HOLD") {
+            const expires = new Date(b.expiresAt).getTime();
+            return expires > now;
+        }
+        return false;
+    });
 
     res.json({
         stationId: station.id,
@@ -386,6 +395,8 @@ app.patch('/api/v1/stations/:id/rate', requireAuth, (req, res) => {
 // ==========================================
 app.post('/api/v1/bookings', requireAuth, (req, res) => {
     const { stationId, selectedHours, pricePerHour } = req.body;
+    const driverId = req.user ? req.user.id : "driver_john";
+    const now = Date.now();
     
     // Check if the station already has an active (APPROVED or PENDING) booking to prevent conflicts
     const alreadyBooked = bookings.some(b => b.stationId === stationId && (b.bookingStatus === "PENDING" || b.bookingStatus === "APPROVED"));
@@ -395,18 +406,43 @@ app.post('/api/v1/bookings', requireAuth, (req, res) => {
             message: "Conflict: This charging station has already been booked by another driver!"
         });
     }
+
+    // Check if there is a HOLD booking on this station for a DIFFERENT driver that is still unexpired
+    const otherDriverHold = bookings.some(b => b.stationId === stationId && b.bookingStatus === "HOLD" && b.driverId !== driverId && new Date(b.expiresAt).getTime() > now);
+    if (otherDriverHold) {
+        return res.status(409).json({
+            status: "error",
+            message: "Conflict: This charging station is currently held by another driver in their checkout flow!"
+        });
+    }
+
+    const parsedHours = parseFloat(selectedHours) || 2.0;
+    const parsedPrice = parseFloat(pricePerHour) || 3.0;
+
+    // Promote the existing HOLD booking for this driver on this station if it exists and is unexpired
+    const existingHold = bookings.find(b => b.stationId === stationId && b.bookingStatus === "HOLD" && b.driverId === driverId && new Date(b.expiresAt).getTime() > now);
+    if (existingHold) {
+        existingHold.bookingStatus = "PENDING";
+        existingHold.selectedHours = parsedHours;
+        existingHold.pricePerHour = parsedPrice;
+        existingHold.totalAmount = parsedHours * parsedPrice;
+        existingHold.createdAt = new Date().toISOString();
+        delete existingHold.expiresAt;
+        console.log(`Promoted HOLD booking ${existingHold.id} to PENDING`);
+        return res.status(201).json(existingHold);
+    }
     
     const currentStation = stations.find(s => s.id === stationId);
     const stationName = currentStation ? currentStation.stationName : "Unknown Station";
 
     const newBooking = {
         id: `booking_${Math.random().toString(36).substr(2, 6)}`,
-        driverId: req.user ? req.user.id : "driver_john",
+        driverId: driverId,
         stationId: stationId,
         stationName: stationName,
-        selectedHours: parseFloat(selectedHours) || 2.0,
-        pricePerHour: parseFloat(pricePerHour) || 3.0,
-        totalAmount: (parseFloat(selectedHours) || 2.0) * (parseFloat(pricePerHour) || 3.0),
+        selectedHours: parsedHours,
+        pricePerHour: parsedPrice,
+        totalAmount: parsedHours * parsedPrice,
         bookingStatus: "PENDING",
         createdAt: new Date().toISOString()
     };
@@ -414,6 +450,56 @@ app.post('/api/v1/bookings', requireAuth, (req, res) => {
     bookings.push(newBooking);
     console.log(`New booking created: ${newBooking.id} for station: ${stationName}`);
     res.status(201).json(newBooking);
+});
+
+// Create/renew a HOLD booking when driver enters time selection
+app.post('/api/v1/bookings/hold', requireAuth, (req, res) => {
+    const { stationId } = req.body;
+    const driverId = req.user ? req.user.id : "driver_john";
+    const now = Date.now();
+
+    // Check if there's already an active PENDING, APPROVED, or HOLD booking by ANOTHER driver
+    const existingActiveBooking = bookings.find(b => {
+        if (b.stationId !== stationId) return false;
+        if (b.bookingStatus === "PENDING" || b.bookingStatus === "APPROVED") return true;
+        if (b.bookingStatus === "HOLD") {
+            const expires = new Date(b.expiresAt).getTime();
+            return expires > now;
+        }
+        return false;
+    });
+
+    if (existingActiveBooking) {
+        if (existingActiveBooking.bookingStatus === "HOLD" && existingActiveBooking.driverId === driverId) {
+            existingActiveBooking.expiresAt = new Date(now + 5 * 60 * 1000).toISOString();
+            console.log(`Renewed HOLD booking: ${existingActiveBooking.id} for station: ${stationId} for 5 more minutes`);
+            return res.status(200).json(existingActiveBooking);
+        }
+        return res.status(409).json({
+            status: "error",
+            message: "Conflict: This charging station is currently locked/held by another driver during checkout or is already booked!"
+        });
+    }
+
+    const currentStation = stations.find(s => s.id === stationId);
+    const stationName = currentStation ? currentStation.stationName : "Unknown Station";
+
+    const holdBooking = {
+        id: `booking_hold_${Math.random().toString(36).substr(2, 6)}`,
+        driverId: driverId,
+        stationId: stationId,
+        stationName: stationName,
+        selectedHours: 1.0,
+        pricePerHour: currentStation ? currentStation.pricePerHour : 3.0,
+        totalAmount: currentStation ? currentStation.pricePerHour : 3.0,
+        bookingStatus: "HOLD",
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 5 * 60 * 1000).toISOString()
+    };
+
+    bookings.push(holdBooking);
+    console.log(`New HOLD booking created: ${holdBooking.id} for station: ${stationName} (expires in 5 minutes)`);
+    res.status(201).json(holdBooking);
 });
 
 app.get('/api/v1/bookings', requireAuth, (req, res) => {

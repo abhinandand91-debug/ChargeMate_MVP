@@ -88,6 +88,11 @@ interface ChargingRepository {
     ): ChargingBooking
 
     /**
+     * Create a short HOLD booking to lock the station during checkout.
+     */
+    suspend fun createHoldBooking(stationId: String): Boolean
+
+    /**
      * Allows hosts to update the booking status (e.g. APPROVED, COMPLETED, CANCELLED).
      */
     suspend fun updateBookingStatus(bookingId: String, newStatus: String): Boolean

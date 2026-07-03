@@ -47,6 +47,11 @@ data class CreateBookingRequest(
 )
 
 @JsonClass(generateAdapter = true)
+data class CreateHoldRequest(
+    val stationId: String
+)
+
+@JsonClass(generateAdapter = true)
 data class UpdateBookingStatusRequest(
     val bookingStatus: String
 )
@@ -219,6 +224,12 @@ interface ChargeMateApiService {
     suspend fun createBooking(
         @Header("Authorization") token: String,
         @Body request: CreateBookingRequest
+    ): Response<ApiBooking>
+
+    @POST("api/v1/bookings/hold")
+    suspend fun createHoldBooking(
+        @Header("Authorization") token: String,
+        @Body request: CreateHoldRequest
     ): Response<ApiBooking>
 
     @GET("api/v1/bookings")

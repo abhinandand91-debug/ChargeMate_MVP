@@ -286,6 +286,18 @@ class ChargeMateViewModel : ViewModel() {
         _selectedHours.value = hours
     }
 
+    fun createHoldBooking(stationId: String, onResult: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch {
+            try {
+                val success = activeRepository.createHoldBooking(stationId)
+                onResult?.invoke(success)
+            } catch (e: Exception) {
+                android.util.Log.e("ChargeMateViewModel", "HOLD booking creation failed", e)
+                onResult?.invoke(false)
+            }
+        }
+    }
+
     fun createBooking(stationId: String, driverId: String, hours: Double, price: Double, onResult: (ChargingBooking) -> Unit) {
         _bookingError.value = null
         viewModelScope.launch {

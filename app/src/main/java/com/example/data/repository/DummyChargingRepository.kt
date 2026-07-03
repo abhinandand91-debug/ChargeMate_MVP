@@ -174,6 +174,32 @@ class DummyChargingRepository : ChargingRepository {
         return newBooking
     }
 
+    override suspend fun createHoldBooking(stationId: String): Boolean {
+        val isAlreadyBooked = _bookings.value.any { 
+            it.stationId == stationId && (it.bookingStatus == "PENDING" || it.bookingStatus == "APPROVED" || it.bookingStatus == "HOLD") 
+        }
+        if (isAlreadyBooked) {
+            return false
+        }
+        val isoFormat = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val newBooking = ChargingBooking(
+            id = "booking_hold_${UUID.randomUUID().toString().take(6)}",
+            driverId = "driver_john",
+            stationId = stationId,
+            selectedHours = 1.0,
+            pricePerHour = 3.5,
+            totalAmount = 3.5,
+            bookingStatus = "HOLD",
+            createdAt = isoFormat.format(java.util.Date())
+        )
+        val currentBookings = _bookings.value.toMutableList()
+        currentBookings.add(newBooking)
+        _bookings.value = currentBookings
+        return true
+    }
+
     /**
      * Allows hosts to update the booking status (e.g. APPROVED, COMPLETED, CANCELLED).
      */
