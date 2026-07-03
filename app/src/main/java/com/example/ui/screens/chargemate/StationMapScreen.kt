@@ -1539,17 +1539,30 @@ fun StationCompatibilityBadge(
     modifier: Modifier = Modifier
 ) {
     if (selectedProfile == null) {
-        Box(
-            modifier = modifier
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp)
+        Surface(
+            modifier = modifier,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
         ) {
-            Text(
-                text = "No EV Selected",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "No EV Selected",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
         return
     }
@@ -1562,7 +1575,7 @@ fun StationCompatibilityBadge(
         
         val isSocketType = stationConnector.contains("walloutlet") || stationConnector.contains("type2") || stationConnector.contains("socket") || stationConnector.contains("universal")
         val canUseByoc = carryingOwnCharger && isSocketType
-
+ 
         if (!connectorMatches && !canUseByoc) {
             CompatibilityResult.IncompatibleConnector
         } else {
@@ -1579,44 +1592,69 @@ fun StationCompatibilityBadge(
         }
     }
 
-    val (bg, fg, label) = when (result) {
-        CompatibilityResult.Compatible -> Triple(
+    val (bg, fg, label, icon) = when (result) {
+        CompatibilityResult.Compatible -> Quadruple(
             successContainerColors(),
             successContentColors(),
-            "Compatible with your EV"
+            "Compatible with your EV",
+            Icons.Default.CheckCircle
         )
-        CompatibilityResult.CompatibleBYOC -> Triple(
+        CompatibilityResult.CompatibleBYOC -> Quadruple(
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
-            "Compatible (Own Charger/Cable)"
+            "Compatible (Own Charger/Cable)",
+            Icons.Default.Power
         )
-        CompatibilityResult.IncompatibleConnector -> Triple(
+        CompatibilityResult.IncompatibleConnector -> Quadruple(
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
             MaterialTheme.colorScheme.onErrorContainer,
-            "Incompatible (Connector)"
+            "Incompatible (Connector)",
+            Icons.Default.Error
         )
-        CompatibilityResult.PowerExceeded -> Triple(
+        CompatibilityResult.PowerExceeded -> Quadruple(
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
             MaterialTheme.colorScheme.onErrorContainer,
-            "Incompatible (Power Limit)"
+            "Incompatible (Power Limit)",
+            Icons.Default.Warning
         )
-        else -> Triple(
+        else -> Quadruple(
             MaterialTheme.colorScheme.surfaceVariant,
             MaterialTheme.colorScheme.onSurfaceVariant,
-            "Incompatible"
+            "Incompatible",
+            Icons.Default.Error
         )
     }
 
-    Box(
-        modifier = modifier
-            .background(bg, RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+    Surface(
+        modifier = modifier,
+        color = bg,
+        shape = RoundedCornerShape(20.dp)
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = fg,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = fg,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
+
+// Simple Quadruple helper data container
+private data class Quadruple<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D
+)

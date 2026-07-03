@@ -109,22 +109,12 @@ fun ChargeMateApp() {
 
         // 3. QR Code Scanner Placeholder Screen
         composable(ChargeMateRoute.QRScanner.route) {
-            val context = androidx.compose.ui.platform.LocalContext.current
             QRScannerPlaceholderScreen(
                 viewModel = chargeMateViewModel,
                 onStationScanned = { stationId ->
-                    val station = chargeMateViewModel.stations.value.find { it.id == stationId }
-                    if (station != null && !station.isAvailable) {
-                        android.widget.Toast.makeText(
-                            context,
-                            "Cannot proceed: Station \"${station.stationName}\" is currently IN USE by another driver.",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
-                    } else {
-                        // Navigate forward and remove scanner from the backstack history for safety
-                        navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId)) {
-                            popUpTo(ChargeMateRoute.QRScanner.route) { this.inclusive = true }
-                        }
+                    // Navigate forward and remove scanner from the backstack history for safety
+                    navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId)) {
+                        popUpTo(ChargeMateRoute.QRScanner.route) { this.inclusive = true }
                     }
                 },
                 onBack = {
@@ -136,7 +126,12 @@ fun ChargeMateApp() {
         // 4. Charging Time (Duration) Selection Screen
         composable(
             route = ChargeMateRoute.TimeSelection.route,
-            arguments = listOf(navArgument("stationId") { type = NavType.StringType })
+            arguments = listOf(navArgument("stationId") { type = NavType.StringType }),
+            deepLinks = listOf(
+                androidx.navigation.navDeepLink { uriPattern = "chargemate://station/{stationId}" },
+                androidx.navigation.navDeepLink { uriPattern = "https://chargemate.com/station/{stationId}" },
+                androidx.navigation.navDeepLink { uriPattern = "http://chargemate.com/station/{stationId}" }
+            )
         ) { backStackEntry ->
             val stationId = backStackEntry.arguments?.getString("stationId") ?: ""
             ChargingTimeSelectionScreen(

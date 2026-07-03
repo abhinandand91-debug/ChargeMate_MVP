@@ -10,8 +10,9 @@ import java.util.concurrent.TimeUnit
 
 object NetworkClient {
 
-    private var baseUrl = "https://tighten-crepe-tarantula.ngrok-free.dev/"
+    private var baseUrl = "http://10.0.2.2:3000/"
     private var activeApiService: ChargeMateApiService? = null
+    private val deviceId: String = java.util.UUID.randomUUID().toString().take(8)
 
     fun updateBaseUrl(newUrl: String) {
         val sanitized = if (newUrl.endsWith("/")) newUrl else "$newUrl/"
@@ -24,6 +25,8 @@ object NetworkClient {
 
     fun getActiveBaseUrl(): String = baseUrl
 
+    fun getDeviceId(): String = deviceId
+
     private val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
         .build()
@@ -33,12 +36,24 @@ object NetworkClient {
             // Print HTTP logs using android.util.Log so they appear in standard logcat
             android.util.Log.d("ChargeMateNetwork", message)
         }.apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = if (com.example.BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BODY
+            } else {
+                HttpLoggingInterceptor.Level.BASIC
+            }
         }
     }
 
     private val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val requestBuilder = original.newBuilder()
+                    .header("X-Device-Id", deviceId)
+                    .header("Content-Type", "application/json")
+                val request = requestBuilder.build()
+                chain.proceed(request)
+            }
             .addInterceptor(loggingInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)

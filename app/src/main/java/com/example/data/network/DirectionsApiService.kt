@@ -65,7 +65,11 @@ object DirectionsNetworkClient {
         HttpLoggingInterceptor { message ->
             android.util.Log.d("DirectionsNetwork", message)
         }.apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = if (com.example.BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BODY
+            } else {
+                HttpLoggingInterceptor.Level.BASIC
+            }
         }
     }
 

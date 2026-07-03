@@ -130,6 +130,18 @@ class DummyChargingRepository : ChargingRepository {
         }
     }
 
+    override suspend fun deleteStation(stationId: String): Boolean {
+        val currentList = _stations.value.toMutableList()
+        val index = currentList.indexOfFirst { it.id == stationId }
+        return if (index != -1) {
+            currentList.removeAt(index)
+            _stations.value = currentList
+            true
+        } else {
+            false
+        }
+    }
+
     /**
      * Create a brand new booking request for an EV driver.
      */
@@ -139,6 +151,10 @@ class DummyChargingRepository : ChargingRepository {
         selectedHours: Double,
         pricePerHour: Double
     ): ChargingBooking {
+        val isAlreadyBooked = _bookings.value.any { it.stationId == stationId && (it.bookingStatus == "PENDING" || it.bookingStatus == "APPROVED") }
+        if (isAlreadyBooked) {
+            throw java.lang.IllegalStateException("This charging station has already been booked by another driver!")
+        }
         val isoFormat = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }
@@ -194,7 +210,8 @@ class DummyChargingRepository : ChargingRepository {
         EVModel("mg_zs_ev", "MG", "ZS EV", "India", listOf("Type2", "CCS2"), 7.4, 50.0),
         EVModel("mg_windsor_ev", "MG", "Windsor EV", "India", listOf("Type2", "CCS2"), 7.4, 50.0),
         EVModel("mahindra_xuv400", "Mahindra", "XUV400 EV", "EC/EL", listOf("Type2", "CCS2"), 7.2, 50.0),
-        EVModel("hyundai_kona_ev", "Hyundai", "Kona Electric", "India", listOf("Type2", "CCS2"), 7.2, 50.0)
+        EVModel("hyundai_kona_ev", "Hyundai", "Kona Electric", "India", listOf("Type2", "CCS2"), 7.2, 50.0),
+        EVModel("tesla_model_y_nacs", "Tesla", "Model Y (NACS)", "Long Range", listOf("NACS"), 11.5, 250.0)
     )
 
     private val _evProfiles = mutableListOf<EVProfile>()
@@ -248,9 +265,69 @@ class DummyChargingRepository : ChargingRepository {
         }
     }
 
-    override suspend fun seedServerData() {
-        // No hardcoded default stations seeded by default.
-        // Drivers only see stations when they are explicitly published by hosts.
-        _stations.value = emptyList()
+    override suspend fun validateQRCode(stationId: String): com.example.data.network.QrValidationResponse? {
+        val station = getStationById(stationId) ?: return null
+        val activeBooking = _bookings.value.find { it.stationId == stationId && (it.bookingStatus == "PENDING" || it.bookingStatus == "APPROVED") }
+        return com.example.data.network.QrValidationResponse(
+            stationId = stationId,
+            stationName = station.stationName,
+            isAvailable = activeBooking == null,
+            currentLockStatus = if (activeBooking != null) "LOCKED_IN_USE" else "UNLOCKED_READY",
+            activeBookingId = activeBooking?.id,
+            message = if (activeBooking != null) {
+                "Cannot proceed: The IoT power relay at this station is active and delivering energy to another vehicle."
+            } else {
+                "Physical charger is ready to be coupled."
+            }
+        )
+    }
+
+    override suspend fun seedServerData(isHost: Boolean) {
+        if (com.example.BuildConfig.DEBUG) {
+            _stations.value = listOf(
+                ChargingStation(
+                    id = "station_seed_1",
+                    hostId = "host_alice84",
+                    stationName = "Pune Central AC Charger",
+                    address = "Pune Central Mall, Ganeshkhind Road, Pune",
+                    pricePerHour = 3.5,
+                    isAvailable = true,
+                    chargerType = "Type 2",
+                    powerKw = 7.2,
+                    latitude = 18.5312,
+                    longitude = 73.8344,
+                    imageUrl = "https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=600&q=80"
+                ),
+                ChargingStation(
+                    id = "station_seed_2",
+                    hostId = "host_alice84",
+                    stationName = "Koregaon Park DC Fast Charger",
+                    address = "Lane 7, Koregaon Park, Pune",
+                    pricePerHour = 6.0,
+                    isAvailable = true,
+                    chargerType = "CCS 2",
+                    powerKw = 50.0,
+                    latitude = 18.5362,
+                    longitude = 73.8930,
+                    imageUrl = "https://images.unsplash.com/photo-1620216518990-2178351b8c63?auto=format&fit=crop&w=600&q=80"
+                ),
+                ChargingStation(
+                    id = "station_seed_3",
+                    hostId = "host_bob99",
+                    stationName = "Deccan Gymkhana Hub",
+                    address = "Karve Road, Deccan Gymkhana, Pune",
+                    pricePerHour = 4.0,
+                    isAvailable = true,
+                    chargerType = "NACS",
+                    powerKw = 11.5,
+                    latitude = 18.5144,
+                    longitude = 73.8440,
+                    imageUrl = "https://images.unsplash.com/photo-1593941707882-a5bba14938c7?auto=format&fit=crop&w=600&q=80"
+                )
+            ).filter { !isHost || it.hostId == "host_alice84" }
+        } else {
+            // No hardcoded default stations seeded by default in release builds.
+            _stations.value = emptyList()
+        }
     }
 }

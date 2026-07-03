@@ -107,10 +107,11 @@ data class TopUpRequest(
 
 @JsonClass(generateAdapter = true)
 data class TopUpResponse(
-    val status: String,
-    val userId: String,
+    val success: Boolean? = null,
+    val status: String? = null,
+    val userId: String? = null,
     val walletBalance: Double,
-    val message: String?
+    val message: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -140,6 +141,31 @@ data class UpdateBookingStatusResponse(
     val updatedAt: String?
 )
 
+@JsonClass(generateAdapter = true)
+data class QrValidationResponse(
+    val stationId: String,
+    val stationName: String,
+    val isAvailable: Boolean,
+    val currentLockStatus: String,
+    val activeBookingId: String? = null,
+    val message: String
+)
+
+@JsonClass(generateAdapter = true)
+data class UpdateStationDetailsResponse(
+    val success: Boolean,
+    val id: String,
+    val pricePerHour: Double,
+    val stationName: String,
+    val address: String,
+    val chargerType: String? = null,
+    val powerKw: Double? = null,
+    val imageUrl: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val message: String? = null
+)
+
 // Retrofit Service Interface
 interface ChargeMateApiService {
 
@@ -148,8 +174,13 @@ interface ChargeMateApiService {
         @Body request: LoginRequest
     ): Response<LoginResponse>
 
-    @GET("api/v1/stations")
+    @GET("api/v1/driver/stations")
     suspend fun getStations(
+        @Header("Authorization") token: String
+    ): Response<List<ApiStation>>
+
+    @GET("api/v1/host/stations")
+    suspend fun getHostStations(
         @Header("Authorization") token: String
     ): Response<List<ApiStation>>
 
@@ -159,18 +190,30 @@ interface ChargeMateApiService {
         @Path("id") id: String
     ): Response<ApiStation>
 
-    @POST("api/v1/stations")
+    @GET("api/v1/stations/{id}/qr-validate")
+    suspend fun validateQRCode(
+        @Header("Authorization") token: String,
+        @Path("id") stationId: String
+    ): Response<QrValidationResponse>
+
+    @POST("api/v1/host/stations")
     suspend fun registerStation(
         @Header("Authorization") token: String,
         @Body request: AddStationRequest
     ): Response<ApiStation>
 
-    @PATCH("api/v1/stations/{id}/rate")
-    suspend fun updatePricePerHour(
+    @PUT("api/v1/host/stations/{id}")
+    suspend fun updateStationDetails(
         @Header("Authorization") token: String,
         @Path("id") stationId: String,
         @Body request: UpdatePriceRequest
-    ): Response<UpdatePriceResponse>
+    ): Response<UpdateStationDetailsResponse>
+
+    @DELETE("api/v1/host/stations/{id}")
+    suspend fun deleteStation(
+        @Header("Authorization") token: String,
+        @Path("id") id: String
+    ): Response<Void>
 
     @POST("api/v1/bookings")
     suspend fun createBooking(

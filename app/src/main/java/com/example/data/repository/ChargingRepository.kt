@@ -58,6 +58,11 @@ interface ChargingRepository {
     suspend fun updatePricePerHour(stationId: String, newPrice: Double): Boolean
 
     /**
+     * Delete an existing charging station.
+     */
+    suspend fun deleteStation(stationId: String): Boolean
+
+    /**
      * Update full details of an existing charging station.
      */
     suspend fun updateStationDetails(
@@ -118,7 +123,12 @@ interface ChargingRepository {
     suspend fun deleteEVProfile(profileId: String, userId: String): Boolean
 
     /**
+     * Validate a scanned QR code with the server before entering the booking/selection flow.
+     */
+    suspend fun validateQRCode(stationId: String): com.example.data.network.QrValidationResponse?
+
+    /**
      * Seed initial mock data representing loaded items from the backend server.
      */
-    suspend fun seedServerData()
+    suspend fun seedServerData(isHost: Boolean = false)
 }

@@ -19,7 +19,7 @@ const jwt = require('jsonwebtoken');
 
 const app = express();
 const PORT = 3000;
-const JWT_SECRET = "chargemate-super-secret-key-12345";
+const JWT_SECRET = process.env.JWT_SECRET || "chargemate-super-secret-key-12345";
 
 // Middleware
 app.use(cors());
@@ -139,6 +139,16 @@ app.get('/api/v1/stations', requireAuth, (req, res) => {
     res.json(stations);
 });
 
+app.get('/api/v1/driver/stations', requireAuth, (req, res) => {
+    res.json(stations);
+});
+
+app.get('/api/v1/host/stations', requireAuth, (req, res) => {
+    const hostId = req.user ? req.user.id : "host_alice84";
+    const hostStations = stations.filter(s => s.hostId === hostId);
+    res.json(hostStations);
+});
+
 app.get('/api/v1/stations/:id', requireAuth, (req, res) => {
     const station = stations.find(s => s.id === req.params.id);
     if (!station) {
@@ -149,6 +159,31 @@ app.get('/api/v1/stations/:id', requireAuth, (req, res) => {
         });
     }
     res.json(station);
+});
+
+app.get('/api/v1/stations/:id/qr-validate', requireAuth, (req, res) => {
+    const station = stations.find(s => s.id === req.params.id);
+    if (!station) {
+        return res.status(404).json({
+            success: false,
+            message: "Station not found or scanned code is unregistered.",
+            errorCode: "QR_STATION_NOT_FOUND"
+        });
+    }
+
+    // Check if there's any active booking (PENDING or APPROVED)
+    const activeBooking = bookings.find(b => b.stationId === req.params.id && (b.bookingStatus === "PENDING" || b.bookingStatus === "APPROVED"));
+
+    res.json({
+        stationId: station.id,
+        stationName: station.stationName,
+        isAvailable: activeBooking ? false : station.isAvailable,
+        currentLockStatus: activeBooking ? "LOCKED_IN_USE" : "UNLOCKED_READY",
+        activeBookingId: activeBooking ? activeBooking.id : null,
+        message: activeBooking 
+            ? "Cannot proceed: The IoT power relay at this station is active and delivering energy to another vehicle."
+            : "Physical charger is ready to be coupled."
+    });
 });
 
 app.post('/api/v1/stations', requireAuth, (req, res) => {
@@ -171,6 +206,111 @@ app.post('/api/v1/stations', requireAuth, (req, res) => {
     stations.push(newStation);
     console.log(`New station added: ${newStation.stationName}`);
     res.status(201).json(newStation);
+});
+
+app.post('/api/v1/host/stations', requireAuth, (req, res) => {
+    const { stationName, address, pricePerHour, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl } = req.body;
+    
+    const newStation = {
+        id: `station_${Date.now()}`,
+        hostId: req.user ? req.user.id : "host_alice84",
+        stationName: stationName || "Unnamed Charger",
+        address: address || "No Address Supplied",
+        pricePerHour: parseFloat(pricePerHour) || 3.00,
+        isAvailable: isAvailable !== undefined ? isAvailable : true,
+        chargerType: chargerType || "Level 2 (J1772)",
+        powerKw: parseFloat(powerKw) || 11.0,
+        latitude: parseFloat(latitude) || 18.5204,
+        longitude: parseFloat(longitude) || 73.8567,
+        imageUrl: imageUrl || req.body.photos || ""
+    };
+
+    stations.push(newStation);
+    console.log(`New station registered under host: ${newStation.stationName}`);
+    res.status(201).json(newStation);
+});
+
+app.put('/api/v1/host/stations/:id', requireAuth, (req, res) => {
+    const { pricePerHour, stationName, address, chargerType, powerKw, imageUrl, latitude, longitude } = req.body;
+    
+    const stationIndex = stations.findIndex(s => s.id === req.params.id);
+    if (stationIndex === -1) {
+        return res.status(404).json({
+            success: false,
+            message: "Station not found",
+            errorCode: "STATION_NOT_FOUND"
+        });
+    }
+
+    if (pricePerHour !== undefined) {
+        const parsedPrice = parseFloat(pricePerHour);
+        if (!isNaN(parsedPrice) && parsedPrice > 0) {
+            stations[stationIndex].pricePerHour = parsedPrice;
+        }
+    }
+    if (stationName !== undefined && stationName !== null) {
+        stations[stationIndex].stationName = stationName;
+    }
+    if (address !== undefined && address !== null) {
+        stations[stationIndex].address = address;
+    }
+    if (chargerType !== undefined && chargerType !== null) {
+        stations[stationIndex].chargerType = chargerType;
+    }
+    if (powerKw !== undefined && powerKw !== null) {
+        const parsedPower = parseFloat(powerKw);
+        if (!isNaN(parsedPower)) {
+            stations[stationIndex].powerKw = parsedPower;
+        }
+    }
+    if (imageUrl !== undefined) {
+        stations[stationIndex].imageUrl = imageUrl;
+    }
+    if (latitude !== undefined && latitude !== null) {
+        const parsedLat = parseFloat(latitude);
+        if (!isNaN(parsedLat)) {
+            stations[stationIndex].latitude = parsedLat;
+        }
+    }
+    if (longitude !== undefined && longitude !== null) {
+        const parsedLng = parseFloat(longitude);
+        if (!isNaN(parsedLng)) {
+            stations[stationIndex].longitude = parsedLng;
+        }
+    }
+
+    console.log(`Updated details and pricing for host station ${req.params.id}`);
+    res.json({
+        success: true,
+        id: req.params.id,
+        pricePerHour: stations[stationIndex].pricePerHour,
+        stationName: stations[stationIndex].stationName,
+        address: stations[stationIndex].address,
+        chargerType: stations[stationIndex].chargerType,
+        powerKw: stations[stationIndex].powerKw,
+        imageUrl: stations[stationIndex].imageUrl,
+        latitude: stations[stationIndex].latitude,
+        longitude: stations[stationIndex].longitude,
+        message: "Station updated successfully."
+    });
+});
+
+app.delete('/api/v1/host/stations/:id', requireAuth, (req, res) => {
+    const stationIndex = stations.findIndex(s => s.id === req.params.id);
+    if (stationIndex === -1) {
+        return res.status(404).json({
+            success: false,
+            message: "Station not found",
+            errorCode: "STATION_NOT_FOUND"
+        });
+    }
+
+    stations.splice(stationIndex, 1);
+    console.log(`Host deleted station: ${req.params.id}`);
+    res.json({
+        success: true,
+        message: "Station deleted successfully."
+    });
 });
 
 app.patch('/api/v1/stations/:id/rate', requireAuth, (req, res) => {
@@ -246,6 +386,15 @@ app.patch('/api/v1/stations/:id/rate', requireAuth, (req, res) => {
 // ==========================================
 app.post('/api/v1/bookings', requireAuth, (req, res) => {
     const { stationId, selectedHours, pricePerHour } = req.body;
+    
+    // Check if the station already has an active (APPROVED or PENDING) booking to prevent conflicts
+    const alreadyBooked = bookings.some(b => b.stationId === stationId && (b.bookingStatus === "PENDING" || b.bookingStatus === "APPROVED"));
+    if (alreadyBooked) {
+        return res.status(409).json({
+            status: "error",
+            message: "Conflict: This charging station has already been booked by another driver!"
+        });
+    }
     
     const currentStation = stations.find(s => s.id === stationId);
     const stationName = currentStation ? currentStation.stationName : "Unknown Station";
@@ -345,7 +494,10 @@ app.post('/api/v1/wallet/topup', requireAuth, (req, res) => {
     console.log(`Wallet topped up for ${targetUserId} by $${parsedAmount}. New balance: $${walletBalances[targetUserId]}`);
     res.json({
         success: true,
-        walletBalance: walletBalances[targetUserId]
+        status: "SUCCESS",
+        userId: targetUserId,
+        walletBalance: walletBalances[targetUserId],
+        message: "Wallet topped up successfully."
     });
 });
 
@@ -407,6 +559,15 @@ const evModels = [
     "connectors": ["Type2", "CCS2"],
     "maxACPowerKw": 7.2,
     "maxDCPowerKw": 50
+  },
+  {
+    "id": "tesla_model_y_nacs",
+    "brand": "Tesla",
+    "model": "Model Y (NACS)",
+    "variant": "Long Range",
+    "connectors": ["NACS"],
+    "maxACPowerKw": 11.5,
+    "maxDCPowerKw": 250
   }
 ];
 
@@ -488,8 +649,12 @@ app.delete('/driver/ev-profiles/:id', requireAuth, (req, res) => {
 
 // Start Server
 app.listen(PORT, '0.0.0.0', () => {
+    const { networkInterfaces } = require('os');
+    const nets = networkInterfaces();
+    const wifiIp = Object.values(nets).flat().find(n => n.family === 'IPv4' && !n.internal)?.address || 'your-machine-ip';
+
     console.log(`\n⚡️ [ChargeMate BackEnd] Mock server successfully running!`);
     console.log(`👉 Local:   http://localhost:${PORT}`);
-    console.log(`👉 Network: http://192.168.29.191:${PORT} (or your Mac's current Wi-Fi IP)`);
+    console.log(`👉 Network: http://${wifiIp}:${PORT}`);
     console.log(`👉 Press CTRL+C to stop the server\n`);
 });
