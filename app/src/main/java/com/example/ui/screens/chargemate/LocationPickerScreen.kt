@@ -89,13 +89,17 @@ fun LocationPickerScreen(
     LaunchedEffect(isLocationGranted) {
         if (initialLat == null || initialLng == null) {
             if (isLocationGranted) {
-                val loc = LocationProvider.getCurrentLocation(context)
-                if (loc != null) {
-                    val currentLatLng = LatLng(loc.latitude, loc.longitude)
-                    markerLocation = currentLatLng
-                    cameraPositionState.animate(
-                        CameraUpdateFactory.newLatLngZoom(currentLatLng, 15f)
-                    )
+                try {
+                    val loc = LocationProvider.getCurrentLocation(context)
+                    if (loc != null) {
+                        val currentLatLng = LatLng(loc.latitude, loc.longitude)
+                        markerLocation = currentLatLng
+                        cameraPositionState.animate(
+                            CameraUpdateFactory.newLatLngZoom(currentLatLng, 15f)
+                        )
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("LocationPickerScreen", "Failed to retrieve location on launch", e)
                 }
             }
         }
@@ -233,13 +237,17 @@ fun LocationPickerScreen(
                 onClick = {
                     coroutineScope.launch {
                         if (isLocationGranted) {
-                            val loc = LocationProvider.getCurrentLocation(context)
-                            if (loc != null) {
-                                val currentLatLng = LatLng(loc.latitude, loc.longitude)
-                                markerLocation = currentLatLng
-                                cameraPositionState.animate(
-                                    CameraUpdateFactory.newLatLngZoom(currentLatLng, 16f)
-                                )
+                            try {
+                                val loc = LocationProvider.getCurrentLocation(context)
+                                if (loc != null) {
+                                    val currentLatLng = LatLng(loc.latitude, loc.longitude)
+                                    markerLocation = currentLatLng
+                                    cameraPositionState.animate(
+                                        CameraUpdateFactory.newLatLngZoom(currentLatLng, 16f)
+                                    )
+                                }
+                            } catch (e: Exception) {
+                                android.util.Log.e("LocationPickerScreen", "Failed to retrieve location from GPS button", e)
                             }
                         } else {
                             locationPermissionState.launchMultiplePermissionRequest()

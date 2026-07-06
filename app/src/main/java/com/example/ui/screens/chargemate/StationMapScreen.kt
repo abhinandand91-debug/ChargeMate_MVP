@@ -157,13 +157,17 @@ fun StationMapScreen(
     // Load driver's actual location if permissions granted
     LaunchedEffect(isLocationGranted) {
         if (isLocationGranted) {
-            val loc = LocationProvider.getCurrentLocation(context)
-            if (loc != null) {
-                val driverLatLng = LatLng(loc.latitude, loc.longitude)
-                driverLocation = driverLatLng
-                cameraPositionState.animate(
-                    CameraUpdateFactory.newLatLngZoom(driverLatLng, 13f)
-                )
+            try {
+                val loc = LocationProvider.getCurrentLocation(context)
+                if (loc != null) {
+                    val driverLatLng = LatLng(loc.latitude, loc.longitude)
+                    driverLocation = driverLatLng
+                    cameraPositionState.animate(
+                        CameraUpdateFactory.newLatLngZoom(driverLatLng, 13f)
+                    )
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("StationMapScreen", "Failed to retrieve current location at launch", e)
             }
         }
     }
@@ -218,7 +222,7 @@ fun StationMapScreen(
                     isMyLocationEnabled = isLocationGranted
                 ),
                 uiSettings = MapUiSettings(
-                    myLocationButtonEnabled = isLocationGranted,
+                    myLocationButtonEnabled = false,
                     zoomControlsEnabled = false
                 ),
                 onMapClick = {
@@ -420,6 +424,56 @@ fun StationMapScreen(
             )
         }
 
+        // Custom My Location / Center on Car FAB (High-Fidelity, fully responsive)
+        val bottomFabPadding by animateDpAsState(
+            targetValue = if (selectedStation != null) 530.dp else 160.dp,
+            animationSpec = spring(stiffness = Spring.StiffnessLow),
+            label = "my_location_fab_padding"
+        )
+
+        SmallFloatingActionButton(
+            onClick = {
+                coroutineScope.launch {
+                    try {
+                        val loc = if (isLocationGranted) {
+                            LocationProvider.getCurrentLocation(context)
+                        } else {
+                            null
+                        }
+                        val targetLatLng = if (loc != null) {
+                            LatLng(loc.latitude, loc.longitude).also { driverLocation = it }
+                        } else {
+                            driverLocation
+                        }
+                        if (targetLatLng != null) {
+                            cameraPositionState.animate(
+                                CameraUpdateFactory.newLatLngZoom(targetLatLng, 14f)
+                            )
+                        } else {
+                            if (!isLocationGranted) {
+                                locationPermissionState.launchMultiplePermissionRequest()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.e("StationMapScreen", "Failed to retrieve location from FAB", e)
+                    }
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = bottomFabPadding, end = 16.dp)
+                .testTag("map_my_location_fab")
+        ) {
+            Icon(
+                imageVector = Icons.Default.DirectionsCar,
+                contentDescription = "My Car Location",
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
         // Overlay: Bottom Slider Sheet for Selected Station OR horizontal list of stations
         Box(
             modifier = Modifier
@@ -482,7 +536,8 @@ fun StationMapScreen(
 
                             Card(
                                 colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface
                                 ),
                                 border = BorderStroke(
                                     1.dp,
@@ -544,6 +599,7 @@ fun StationMapScreen(
                                             text = station.stationName,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1386,8 +1442,10 @@ private fun calculateDistance(lat1: Double, lon1: Double, lat2: Double, lon2: Do
 
 private fun bitmapDescriptorFromVector(context: Context, vectorResId: Int): com.google.android.gms.maps.model.BitmapDescriptor? {
     val drawable = ContextCompat.getDrawable(context, vectorResId) ?: return null
-    drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
-    val bitmap = Bitmap.createBitmap(drawable.intrinsicWidth, drawable.intrinsicHeight, Bitmap.Config.ARGB_8888)
+    val width = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 48
+    val height = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 48
+    drawable.setBounds(0, 0, width, height)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     drawable.draw(canvas)
     return BitmapDescriptorFactory.fromBitmap(bitmap)

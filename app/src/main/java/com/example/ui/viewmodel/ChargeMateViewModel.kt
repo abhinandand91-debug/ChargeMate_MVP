@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import android.os.Build
 
 enum class ChargeMateRole {
     UNDECIDED, DRIVER, HOST
@@ -170,6 +173,25 @@ class ChargeMateViewModel : ViewModel() {
         }
     }
 
+    private fun isEmulator(): Boolean {
+        return (Build.BRAND.startsWith("generic") && Build.DEVICE.startsWith("generic"))
+                || Build.FINGERPRINT.startsWith("generic")
+                || Build.FINGERPRINT.startsWith("unknown")
+                || Build.HARDWARE.contains("goldfish")
+                || Build.HARDWARE.contains("ranchu")
+                || Build.MODEL.contains("google_sdk")
+                || Build.MODEL.contains("Emulator")
+                || Build.MODEL.contains("Android SDK built for x86")
+                || Build.MANUFACTURER.contains("Genymotion")
+                || Build.PRODUCT.indexOf("sdk_google") != -1
+                || Build.PRODUCT.indexOf("google_sdk") != -1
+                || Build.PRODUCT.indexOf("sdk") != -1
+                || Build.PRODUCT.indexOf("sdk_x86") != -1
+                || Build.PRODUCT.indexOf("vbox86p") != -1
+                || Build.PRODUCT.indexOf("emulator") != -1
+                || Build.PRODUCT.indexOf("simulator") != -1
+    }
+
     fun loginWithServer(email: String, password: String, role: ChargeMateRole, onResult: (Boolean) -> Unit) {
         if (email.isBlank() || password.length < 4) {
             _authError.value = "Please enter a valid email and minimum 4-digit password."
@@ -185,7 +207,8 @@ class ChargeMateViewModel : ViewModel() {
             
             if (_useLiveServer.value) {
                 // REAL LIVE SERVER LOGIN FLOW
-                android.util.Log.d("ChargeMateViewModel", "Attempting real backend authentication for $email as $roleStr")
+                val activeUrl = NetworkClient.getActiveBaseUrl()
+                android.util.Log.d("ChargeMateViewModel", "Attempting real backend authentication for $email as $roleStr to $activeUrl")
                 try {
                     val response = NetworkClient.apiService.login(LoginRequest(email.trim(), password, roleStr))
                     val body = response.body()
@@ -233,52 +256,87 @@ class ChargeMateViewModel : ViewModel() {
                             onResult(false)
                         }
                     } else {
-                        val errorMsg = "Backend server returned error: ${response.code()}"
-                        android.util.Log.e("ChargeMateViewModel", errorMsg)
-                        _authError.value = "Unable to connect to mock-server. Is it running on your PC? (error code: ${response.code()})"
+                        val errorBodyString = response.errorBody()?.string()
+                        val errorMessage = try {
+                            val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
+                            val adapter = moshi.adapter(LoginResponse::class.java)
+                            val errorResponse = errorBodyString?.let { adapter.fromJson(it) }
+                            errorResponse?.message
+                        } catch (e: Exception) {
+                            null
+                        } ?: "Authentication refused by server (error code: ${response.code()})"
+                        
+                        android.util.Log.e("ChargeMateViewModel", "Backend server returned error: ${response.code()} - $errorBodyString")
+                        _authError.value = errorMessage
                         _isAuthenticating.value = false
                         onResult(false)
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("ChargeMateViewModel", "Network exception during login", e)
-                    _authError.value = "Backend server offline. Please make sure to run: node mock-server.js on your computer."
+                    val isLocalLoopback = activeUrl.contains("10.0.2.2") || activeUrl.contains("localhost") || activeUrl.contains("127.0.0.1")
+                    
+                    val resolvedErrorMsg = when {
+                        !isEmulator() && isLocalLoopback -> {
+                            "You are running on a physical device, but your backend server URL is set to '10.0.2.2' (or localhost). Physical devices cannot connect to loopback interfaces. Please turn on 'Live Backend Mode' and configure your machine's Wi-Fi IP address (e.g., http://192.168.X.X:3000), or use local offline mock mode."
+                        }
+                        e is java.net.ConnectException -> {
+                            "Connection refused to $activeUrl. Please check if your backend mock-server is running on port 3000."
+                        }
+                        e is java.net.SocketTimeoutException -> {
+                            "Connection timed out. Please check if your computer's firewall is blocking port 3000, or if your device and PC are on different Wi-Fi networks."
+                        }
+                        e is javax.net.ssl.SSLHandshakeException || e is java.security.cert.CertificateException -> {
+                            "SSL Handshake failed when trying to securely connect to $activeUrl. Please make sure your server's certificate is valid."
+                        }
+                        else -> {
+                            "Network Error: ${e.localizedMessage ?: "Unknown network exception"}. Please verify that 'node mock-server.js' is running and reachable at $activeUrl."
+                        }
+                    }
+                    _authError.value = resolvedErrorMsg
                     _isAuthenticating.value = false
                     onResult(false)
                 }
             } else {
                 // OFFLINE LOCAL MOCK LOGIN FLOW
                 android.util.Log.d("ChargeMateViewModel", "Using offline mock login for $email")
-                delay(1200) // Simulated network server authentication delay
-                
-                val normalizedEmail = email.trim().lowercase()
-                val shortName = normalizedEmail.substringBefore("@").replaceFirstChar { it.uppercase() }
-                val userId = if (role == ChargeMateRole.DRIVER) "driver_${normalizedEmail.substringBefore("@")}" else "host_${normalizedEmail.substringBefore("@")}"
-                
-                val user = User(
-                    id = userId,
-                    name = shortName,
-                    email = email
-                )
-                
-                _currentUser.value = user
-                _currentRole.value = role
-                
-                if (role == ChargeMateRole.DRIVER) {
-                    _driverId.value = userId
-                    _driverWalletBalance.value = 85.50
-                } else {
-                    _hostId.value = userId
+                try {
+                    delay(1200) // Simulated network server authentication delay
+                    
+                    val normalizedEmail = email.trim().lowercase()
+                    val shortName = normalizedEmail.substringBefore("@").replaceFirstChar { it.uppercase() }
+                    val userId = if (role == ChargeMateRole.DRIVER) "driver_${normalizedEmail.substringBefore("@")}" else "host_${normalizedEmail.substringBefore("@")}"
+                    
+                    val user = User(
+                        id = userId,
+                        name = shortName,
+                        email = email
+                    )
+                    
+                    _currentUser.value = user
+                    _currentRole.value = role
+                    
+                    if (role == ChargeMateRole.DRIVER) {
+                        _driverId.value = userId
+                        _driverWalletBalance.value = 85.50
+                    } else {
+                        _hostId.value = userId
+                    }
+                    
+                    // Seed server data dynamically upon authorized login success
+                    activeRepository.seedServerData(isHost = (role == ChargeMateRole.HOST))
+                    
+                    if (role == ChargeMateRole.DRIVER) {
+                        loadEVData()
+                    }
+                    
+                    _isAuthenticating.value = false
+                    onResult(true)
+                } catch (e: Exception) {
+                    android.util.Log.e("ChargeMateViewModel", "Exception during offline mock login", e)
+                    _authError.value = "An unexpected error occurred during local offline login: ${e.localizedMessage}"
+                    _isAuthenticating.value = false
+                    onResult(false)
                 }
-                
-                // Seed server data dynamically upon authorized login success
-                activeRepository.seedServerData(isHost = (role == ChargeMateRole.HOST))
-                
-                if (role == ChargeMateRole.DRIVER) {
-                    loadEVData()
-                }
-                
-                _isAuthenticating.value = false
-                onResult(true)
             }
         }
     }
