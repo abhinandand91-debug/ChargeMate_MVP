@@ -42,6 +42,9 @@ sealed class ChargeMateRoute(val route: String) {
     object HostStationList : ChargeMateRoute("host_station_list")
     object StationMap : ChargeMateRoute("station_map")
     object LocationPicker : ChargeMateRoute("location_picker")
+    object StationPlugControl : ChargeMateRoute("station_plug_control/{stationId}") {
+        fun createRoute(stationId: String) = "station_plug_control/$stationId"
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -112,11 +115,25 @@ fun ChargeMateApp() {
             QRScannerPlaceholderScreen(
                 viewModel = chargeMateViewModel,
                 onStationScanned = { stationId ->
-                    // Navigate forward and remove scanner from the backstack history for safety
-                    navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId)) {
+                    navController.navigate(ChargeMateRoute.StationPlugControl.createRoute(stationId)) {
                         popUpTo(ChargeMateRoute.QRScanner.route) { this.inclusive = true }
                     }
                 },
+                onBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        // 3b. Direct Plug & Supply Plug Control Dashboard (Bypassing upfront payment details/holds)
+        composable(
+            route = ChargeMateRoute.StationPlugControl.route,
+            arguments = listOf(navArgument("stationId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val stationId = backStackEntry.arguments?.getString("stationId") ?: ""
+            StationPlugControlScreen(
+                viewModel = chargeMateViewModel,
+                stationId = stationId,
                 onBack = {
                     navController.popBackStack()
                 }
@@ -185,6 +202,9 @@ fun ChargeMateApp() {
                     navController.navigate(ChargeMateRoute.DriverHome.route) {
                         popUpTo(ChargeMateRoute.DriverHome.route) { inclusive = true }
                     }
+                },
+                onNavigateToScanner = {
+                    navController.navigate(ChargeMateRoute.QRScanner.route)
                 }
             )
         }

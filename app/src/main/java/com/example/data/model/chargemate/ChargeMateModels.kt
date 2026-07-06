@@ -40,7 +40,7 @@ data class ChargingStation(
     val hostId: String,
     val stationName: String,
     val address: String,
-    val pricePerHour: Double,
+    val pricePerKwh: Double,
     val isAvailable: Boolean = true,
     val chargerType: String = "Type 2",
     val powerKw: Double = 11.0,
@@ -56,12 +56,33 @@ data class ChargingBooking(
     val id: String,
     val driverId: String,
     val stationId: String,
-    val selectedHours: Double,
-    val pricePerHour: Double,
-    val totalAmount: Double = selectedHours * pricePerHour,
-    val bookingStatus: String = "PENDING", // Can be: PENDING, APPROVED, COMPLETED, CANCELLED
+    val selectedKwh: Double,
+    val pricePerKwh: Double,
+    val totalAmount: Double = selectedKwh * pricePerKwh,
+    val bookingStatus: String = BookingStatus.PENDING.name, // Can be: PENDING, APPROVED, COMPLETED, CANCELLED, HOLD
     val createdAt: String? = null
 )
+
+/**
+ * Type-safe Enum for booking statuses to eliminate raw string errors.
+ */
+enum class BookingStatus {
+    PENDING,
+    APPROVED,
+    COMPLETED,
+    CANCELLED,
+    HOLD;
+
+    companion object {
+        fun fromString(status: String): BookingStatus {
+            return try {
+                valueOf(status.uppercase())
+            } catch (e: Exception) {
+                PENDING
+            }
+        }
+    }
+}
 
 /**
  * EV Model specifications seeded from backend or JSON.

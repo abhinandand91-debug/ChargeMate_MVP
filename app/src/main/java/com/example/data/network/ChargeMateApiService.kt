@@ -18,7 +18,7 @@ data class LoginRequest(
 data class AddStationRequest(
     val stationName: String,
     val address: String,
-    val pricePerHour: Double,
+    val pricePerKwh: Double,
     val isAvailable: Boolean,
     val chargerType: String? = null,
     val powerKw: Double? = null,
@@ -29,7 +29,7 @@ data class AddStationRequest(
 
 @JsonClass(generateAdapter = true)
 data class UpdatePriceRequest(
-    val pricePerHour: Double,
+    val pricePerKwh: Double,
     val stationName: String? = null,
     val address: String? = null,
     val chargerType: String? = null,
@@ -42,13 +42,14 @@ data class UpdatePriceRequest(
 @JsonClass(generateAdapter = true)
 data class CreateBookingRequest(
     val stationId: String,
-    val selectedHours: Double,
-    val pricePerHour: Double
+    val selectedKwh: Double,
+    val pricePerKwh: Double
 )
 
 @JsonClass(generateAdapter = true)
 data class CreateHoldRequest(
-    val stationId: String
+    val stationId: String,
+    val selectedKwh: Double = 1.0
 )
 
 @JsonClass(generateAdapter = true)
@@ -95,7 +96,8 @@ data class ApiStation(
     val hostId: String,
     val stationName: String,
     val address: String,
-    val pricePerHour: Double,
+    val pricePerKwh: Double? = null,
+    val pricePerHour: Double? = null,
     val isAvailable: Boolean,
     val chargerType: String? = null,
     val powerKw: Double? = null,
@@ -120,9 +122,18 @@ data class TopUpResponse(
 )
 
 @JsonClass(generateAdapter = true)
+data class ToggleIntentResponse(
+    val stationId: String,
+    val driverId: String,
+    val hasIntent: Boolean,
+    val intentCount: Int
+)
+
+@JsonClass(generateAdapter = true)
 data class UpdatePriceResponse(
     val id: String,
-    val pricePerHour: Double,
+    val pricePerKwh: Double? = null,
+    val pricePerHour: Double? = null,
     val message: String?
 )
 
@@ -132,8 +143,10 @@ data class ApiBooking(
     val driverId: String,
     val stationId: String,
     val stationName: String? = null,
-    val selectedHours: Double,
-    val pricePerHour: Double,
+    val selectedKwh: Double? = null,
+    val selectedHours: Double? = null,
+    val pricePerKwh: Double? = null,
+    val pricePerHour: Double? = null,
     val totalAmount: Double,
     val bookingStatus: String,
     val createdAt: String? = null
@@ -160,7 +173,8 @@ data class QrValidationResponse(
 data class UpdateStationDetailsResponse(
     val success: Boolean,
     val id: String,
-    val pricePerHour: Double,
+    val pricePerKwh: Double? = null,
+    val pricePerHour: Double? = null,
     val stationName: String,
     val address: String,
     val chargerType: String? = null,
@@ -249,6 +263,17 @@ interface ChargeMateApiService {
         @Header("Authorization") token: String,
         @Body request: TopUpRequest
     ): Response<TopUpResponse>
+
+    @GET("api/v1/stations/intents")
+    suspend fun getStationIntents(
+        @Header("Authorization") token: String
+    ): Response<Map<String, List<String>>>
+
+    @POST("api/v1/stations/{id}/intent")
+    suspend fun toggleIntent(
+        @Header("Authorization") token: String,
+        @Path("id") id: String
+    ): Response<ToggleIntentResponse>
 
     @GET("ev-models")
     suspend fun getEVModels(): Response<List<EVModel>>

@@ -37,6 +37,12 @@ let stations = [];
 let bookings = [];
 let walletBalances = {}; // userId -> balance (In-memory Wallet Map)
 
+let stationIntents = {
+    "station_seed_1": ["driver_23", "driver_45", "driver_67"],
+    "station_seed_2": ["driver_12"],
+    "station_seed_3": ["driver_8", "driver_9", "driver_10", "driver_11", "driver_12"]
+};
+
 // Authorization Middleware
 const requireAuth = (req, res, next) => {
     const authHeader = req.headers['authorization'];
@@ -139,6 +145,45 @@ app.get('/api/v1/stations', requireAuth, (req, res) => {
     res.json(stations);
 });
 
+app.get('/api/v1/stations/intents', requireAuth, (req, res) => {
+    res.json(stationIntents);
+});
+
+app.post('/api/v1/stations/:id/intent', requireAuth, (req, res) => {
+    const stationId = req.params.id;
+    const driverId = req.user ? req.user.id : "driver_bob99";
+    
+    if (!stationIntents[stationId]) {
+        stationIntents[stationId] = [];
+    }
+    
+    const index = stationIntents[stationId].indexOf(driverId);
+    let hasIntent = false;
+    if (index > -1) {
+        stationIntents[stationId].splice(index, 1);
+    } else {
+        // Driver can only express intent for one station at a time.
+        // Remove driverId from any other stations first.
+        Object.keys(stationIntents).forEach(sid => {
+            if (sid !== stationId) {
+                const idx = stationIntents[sid].indexOf(driverId);
+                if (idx > -1) {
+                    stationIntents[sid].splice(idx, 1);
+                }
+            }
+        });
+        stationIntents[stationId].push(driverId);
+        hasIntent = true;
+    }
+    
+    res.json({
+        stationId: stationId,
+        driverId: driverId,
+        hasIntent: hasIntent,
+        intentCount: stationIntents[stationId].length
+    });
+});
+
 app.get('/api/v1/driver/stations', requireAuth, (req, res) => {
     res.json(stations);
 });
@@ -171,14 +216,15 @@ app.get('/api/v1/stations/:id/qr-validate', requireAuth, (req, res) => {
         });
     }
 
-    // Check if there's any active booking (PENDING, APPROVED, or unexpired HOLD)
+    // Check if there's any active booking (PENDING, APPROVED, or unexpired HOLD by ANOTHER driver)
     const now = Date.now();
     const activeBooking = bookings.find(b => {
         if (b.stationId !== req.params.id) return false;
         if (b.bookingStatus === "PENDING" || b.bookingStatus === "APPROVED") return true;
         if (b.bookingStatus === "HOLD") {
             const expires = new Date(b.expiresAt).getTime();
-            return expires > now;
+            const isMyOwnHold = req.user && b.driverId === req.user.id;
+            return expires > now && !isMyOwnHold;
         }
         return false;
     });
@@ -196,14 +242,16 @@ app.get('/api/v1/stations/:id/qr-validate', requireAuth, (req, res) => {
 });
 
 app.post('/api/v1/stations', requireAuth, (req, res) => {
-    const { stationName, address, pricePerHour, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl } = req.body;
+    const { stationName, address, pricePerHour, pricePerKwh, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl } = req.body;
+    const price = pricePerHour !== undefined ? pricePerHour : pricePerKwh;
     
     const newStation = {
         id: `station_${Date.now()}`,
         hostId: req.user ? req.user.id : "host_alice84",
         stationName: stationName || "Unnamed Charger",
         address: address || "No Address Supplied",
-        pricePerHour: parseFloat(pricePerHour) || 3.00,
+        pricePerHour: parseFloat(price) || 3.00,
+        pricePerKwh: parseFloat(price) || 3.00,
         isAvailable: isAvailable !== undefined ? isAvailable : true,
         chargerType: chargerType || "Level 2 (J1772)",
         powerKw: parseFloat(powerKw) || 11.0,
@@ -218,14 +266,16 @@ app.post('/api/v1/stations', requireAuth, (req, res) => {
 });
 
 app.post('/api/v1/host/stations', requireAuth, (req, res) => {
-    const { stationName, address, pricePerHour, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl } = req.body;
+    const { stationName, address, pricePerHour, pricePerKwh, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl } = req.body;
+    const price = pricePerHour !== undefined ? pricePerHour : pricePerKwh;
     
     const newStation = {
         id: `station_${Date.now()}`,
         hostId: req.user ? req.user.id : "host_alice84",
         stationName: stationName || "Unnamed Charger",
         address: address || "No Address Supplied",
-        pricePerHour: parseFloat(pricePerHour) || 3.00,
+        pricePerHour: parseFloat(price) || 3.00,
+        pricePerKwh: parseFloat(price) || 3.00,
         isAvailable: isAvailable !== undefined ? isAvailable : true,
         chargerType: chargerType || "Level 2 (J1772)",
         powerKw: parseFloat(powerKw) || 11.0,
@@ -240,7 +290,7 @@ app.post('/api/v1/host/stations', requireAuth, (req, res) => {
 });
 
 app.put('/api/v1/host/stations/:id', requireAuth, (req, res) => {
-    const { pricePerHour, stationName, address, chargerType, powerKw, imageUrl, latitude, longitude } = req.body;
+    const { pricePerHour, pricePerKwh, stationName, address, chargerType, powerKw, imageUrl, latitude, longitude } = req.body;
     
     const stationIndex = stations.findIndex(s => s.id === req.params.id);
     if (stationIndex === -1) {
@@ -251,10 +301,12 @@ app.put('/api/v1/host/stations/:id', requireAuth, (req, res) => {
         });
     }
 
-    if (pricePerHour !== undefined) {
-        const parsedPrice = parseFloat(pricePerHour);
+    const incomingPrice = pricePerHour !== undefined ? pricePerHour : pricePerKwh;
+    if (incomingPrice !== undefined) {
+        const parsedPrice = parseFloat(incomingPrice);
         if (!isNaN(parsedPrice) && parsedPrice > 0) {
             stations[stationIndex].pricePerHour = parsedPrice;
+            stations[stationIndex].pricePerKwh = parsedPrice;
         }
     }
     if (stationName !== undefined && stationName !== null) {
@@ -293,6 +345,7 @@ app.put('/api/v1/host/stations/:id', requireAuth, (req, res) => {
         success: true,
         id: req.params.id,
         pricePerHour: stations[stationIndex].pricePerHour,
+        pricePerKwh: stations[stationIndex].pricePerKwh || stations[stationIndex].pricePerHour,
         stationName: stations[stationIndex].stationName,
         address: stations[stationIndex].address,
         chargerType: stations[stationIndex].chargerType,
@@ -394,7 +447,7 @@ app.patch('/api/v1/stations/:id/rate', requireAuth, (req, res) => {
 // 3. BOOKINGS SERVICE
 // ==========================================
 app.post('/api/v1/bookings', requireAuth, (req, res) => {
-    const { stationId, selectedHours, pricePerHour } = req.body;
+    const { stationId, selectedHours, selectedKwh, pricePerHour, pricePerKwh } = req.body;
     const driverId = req.user ? req.user.id : "driver_john";
     const now = Date.now();
     
@@ -416,15 +469,20 @@ app.post('/api/v1/bookings', requireAuth, (req, res) => {
         });
     }
 
-    const parsedHours = parseFloat(selectedHours) || 2.0;
-    const parsedPrice = parseFloat(pricePerHour) || 3.0;
+    const inputHours = selectedHours !== undefined ? selectedHours : selectedKwh;
+    const inputPrice = pricePerHour !== undefined ? pricePerHour : pricePerKwh;
+
+    const parsedHours = parseFloat(inputHours) || 2.0;
+    const parsedPrice = parseFloat(inputPrice) || 3.0;
 
     // Promote the existing HOLD booking for this driver on this station if it exists and is unexpired
     const existingHold = bookings.find(b => b.stationId === stationId && b.bookingStatus === "HOLD" && b.driverId === driverId && new Date(b.expiresAt).getTime() > now);
     if (existingHold) {
         existingHold.bookingStatus = "PENDING";
         existingHold.selectedHours = parsedHours;
+        existingHold.selectedKwh = parsedHours;
         existingHold.pricePerHour = parsedPrice;
+        existingHold.pricePerKwh = parsedPrice;
         existingHold.totalAmount = parsedHours * parsedPrice;
         existingHold.createdAt = new Date().toISOString();
         delete existingHold.expiresAt;
@@ -441,7 +499,9 @@ app.post('/api/v1/bookings', requireAuth, (req, res) => {
         stationId: stationId,
         stationName: stationName,
         selectedHours: parsedHours,
+        selectedKwh: parsedHours,
         pricePerHour: parsedPrice,
+        pricePerKwh: parsedPrice,
         totalAmount: parsedHours * parsedPrice,
         bookingStatus: "PENDING",
         createdAt: new Date().toISOString()
@@ -454,9 +514,12 @@ app.post('/api/v1/bookings', requireAuth, (req, res) => {
 
 // Create/renew a HOLD booking when driver enters time selection
 app.post('/api/v1/bookings/hold', requireAuth, (req, res) => {
-    const { stationId } = req.body;
+    const { stationId, selectedHours, selectedKwh } = req.body;
     const driverId = req.user ? req.user.id : "driver_john";
     const now = Date.now();
+    const inputHours = selectedHours !== undefined ? selectedHours : selectedKwh;
+    const hours = parseFloat(inputHours) || 1.0;
+    const durationMs = hours * 60 * 60 * 1000; // Configurable duration!
 
     // Check if there's already an active PENDING, APPROVED, or HOLD booking by ANOTHER driver
     const existingActiveBooking = bookings.find(b => {
@@ -464,41 +527,50 @@ app.post('/api/v1/bookings/hold', requireAuth, (req, res) => {
         if (b.bookingStatus === "PENDING" || b.bookingStatus === "APPROVED") return true;
         if (b.bookingStatus === "HOLD") {
             const expires = new Date(b.expiresAt).getTime();
-            return expires > now;
+            return expires > now && b.driverId !== driverId;
         }
         return false;
     });
 
     if (existingActiveBooking) {
-        if (existingActiveBooking.bookingStatus === "HOLD" && existingActiveBooking.driverId === driverId) {
-            existingActiveBooking.expiresAt = new Date(now + 5 * 60 * 1000).toISOString();
-            console.log(`Renewed HOLD booking: ${existingActiveBooking.id} for station: ${stationId} for 5 more minutes`);
-            return res.status(200).json(existingActiveBooking);
-        }
         return res.status(409).json({
             status: "error",
             message: "Conflict: This charging station is currently locked/held by another driver during checkout or is already booked!"
         });
     }
 
+    // Check if this same driver already has a hold on this station
+    const sameDriverHold = bookings.find(b => b.stationId === stationId && b.bookingStatus === "HOLD" && b.driverId === driverId);
+    if (sameDriverHold) {
+        sameDriverHold.selectedHours = hours;
+        sameDriverHold.selectedKwh = hours;
+        sameDriverHold.totalAmount = hours * (sameDriverHold.pricePerHour || 3.5);
+        sameDriverHold.expiresAt = new Date(now + durationMs).toISOString();
+        console.log(`Renewed HOLD booking: ${sameDriverHold.id} for station: ${stationId} for ${hours} hours`);
+        return res.status(200).json(sameDriverHold);
+    }
+
     const currentStation = stations.find(s => s.id === stationId);
     const stationName = currentStation ? currentStation.stationName : "Unknown Station";
+    const rate = currentStation ? (currentStation.pricePerHour || currentStation.pricePerKwh || 3.0) : 3.0;
 
     const holdBooking = {
         id: `booking_hold_${Math.random().toString(36).substr(2, 6)}`,
         driverId: driverId,
         stationId: stationId,
         stationName: stationName,
-        selectedHours: 1.0,
-        pricePerHour: currentStation ? currentStation.pricePerHour : 3.0,
-        totalAmount: currentStation ? currentStation.pricePerHour : 3.0,
+        selectedHours: hours,
+        selectedKwh: hours,
+        pricePerHour: rate,
+        pricePerKwh: rate,
+        totalAmount: hours * rate,
         bookingStatus: "HOLD",
         createdAt: new Date(now).toISOString(),
-        expiresAt: new Date(now + 5 * 60 * 1000).toISOString()
+        expiresAt: new Date(now + durationMs).toISOString()
     };
 
     bookings.push(holdBooking);
-    console.log(`New HOLD booking created: ${holdBooking.id} for station: ${stationName} (expires in 5 minutes)`);
+    console.log(`New HOLD booking created: ${holdBooking.id} for station: ${stationName} (expires in ${hours} hours)`);
     res.status(201).json(holdBooking);
 });
 

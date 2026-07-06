@@ -2,7 +2,9 @@ package com.example.util
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
+import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -13,36 +15,63 @@ object LocationProvider {
     
     @SuppressLint("MissingPermission")
     suspend fun getCurrentLocation(context: Context): Location? = suspendCancellableCoroutine { continuation ->
-        val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
-        val cts = CancellationTokenSource()
+        // 1. Check Permissions first
+        val hasFine = ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         
-        fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
-            .addOnSuccessListener { location: Location? ->
-                if (location != null) {
-                    continuation.resume(location)
+        if (!hasFine && !hasCoarse) {
+            android.util.Log.w("LocationProvider", "Location permissions not granted")
+            continuation.resume(null)
+            return@suspendCancellableCoroutine
+        }
+        
+        val appContext = context.applicationContext
+        val fusedLocationClient = LocationServices.getFusedLocationProviderClient(appContext)
+        
+        // 2. Try lastLocation first to avoid starting active GPS tracking unnecessarily (and avoiding AppOps mismatch logs)
+        fusedLocationClient.lastLocation
+            .addOnSuccessListener { lastLoc: Location? ->
+                if (lastLoc != null) {
+                    android.util.Log.d("LocationProvider", "Successfully retrieved last location")
+                    continuation.resume(lastLoc)
                 } else {
-                    fusedLocationClient.lastLocation
-                        .addOnSuccessListener { lastLoc: Location? ->
-                            continuation.resume(lastLoc)
-                        }
-                        .addOnFailureListener {
-                            continuation.resume(null)
-                        }
+                    // 3. Fallback to getCurrentLocation only if lastLocation is null
+                    requestNewCurrentLocation(fusedLocationClient, hasFine, continuation)
                 }
             }
             .addOnFailureListener { e ->
-                android.util.Log.e("LocationProvider", "Error getting current location, trying last location", e)
-                fusedLocationClient.lastLocation
-                    .addOnSuccessListener { lastLoc: Location? ->
-                        continuation.resume(lastLoc)
-                    }
-                    .addOnFailureListener {
-                        continuation.resume(null)
-                    }
+                android.util.Log.e("LocationProvider", "Failed to get last location, trying getCurrentLocation", e)
+                requestNewCurrentLocation(fusedLocationClient, hasFine, continuation)
             }
-            
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun requestNewCurrentLocation(
+        fusedLocationClient: com.google.android.gms.location.FusedLocationProviderClient,
+        hasFine: Boolean,
+        continuation: kotlinx.coroutines.CancellableContinuation<Location?>
+    ) {
+        val cts = CancellationTokenSource()
+        val priority = if (hasFine) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
+
+        try {
+            fusedLocationClient.getCurrentLocation(priority, cts.token)
+                .addOnSuccessListener { location: Location? ->
+                    continuation.resume(location)
+                }
+                .addOnFailureListener { e ->
+                    android.util.Log.e("LocationProvider", "Error in getCurrentLocation fallback", e)
+                    continuation.resume(null)
+                }
+        } catch (ex: Exception) {
+            android.util.Log.e("LocationProvider", "Exception in requestNewCurrentLocation", ex)
+            continuation.resume(null)
+        }
+
         continuation.invokeOnCancellation {
-            cts.cancel()
+            try {
+                cts.cancel()
+            } catch (ignored: Exception) {}
         }
     }
 }

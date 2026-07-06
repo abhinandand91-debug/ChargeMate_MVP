@@ -32,18 +32,13 @@ interface ChargingRepository {
     fun getStationById(id: String): ChargingStation?
 
     /**
-     * Add a brand new charging station to the memory store.
-     */
-    fun addChargingStation(station: ChargingStation)
-
-    /**
      * Create a new charging station with default values and add it to the memory store.
      */
     suspend fun registerNewChargingStation(
         hostId: String,
         stationName: String,
         address: String,
-        pricePerHour: Double,
+        pricePerKwh: Double,
         isAvailable: Boolean = true,
         chargerType: String = "Type 2",
         powerKw: Double = 11.0,
@@ -53,9 +48,14 @@ interface ChargingRepository {
     ): ChargingStation
 
     /**
-     * Update the price per hour of an existing charging station.
+     * Update the price per kWh of an existing charging station.
      */
-    suspend fun updatePricePerHour(stationId: String, newPrice: Double): Boolean
+    suspend fun updatePricePerKwh(stationId: String, newPrice: Double): Boolean
+
+    /**
+     * Top up the wallet for a driver.
+     */
+    suspend fun topUpWallet(driverId: String, amount: Double): Double?
 
     /**
      * Delete an existing charging station.
@@ -69,7 +69,7 @@ interface ChargingRepository {
         stationId: String,
         name: String,
         address: String,
-        pricePerHour: Double,
+        pricePerKwh: Double,
         chargerType: String,
         powerKw: Double,
         imageUrl: String?,
@@ -83,19 +83,29 @@ interface ChargingRepository {
     suspend fun createChargingBooking(
         driverId: String,
         stationId: String,
-        selectedHours: Double,
-        pricePerHour: Double
+        selectedKwh: Double,
+        pricePerKwh: Double
     ): ChargingBooking
 
     /**
      * Create a short HOLD booking to lock the station during checkout.
      */
-    suspend fun createHoldBooking(stationId: String): Boolean
+    suspend fun createHoldBooking(stationId: String, driverId: String, kwh: Double): Boolean
 
     /**
      * Allows hosts to update the booking status (e.g. APPROVED, COMPLETED, CANCELLED).
      */
     suspend fun updateBookingStatus(bookingId: String, newStatus: String): Boolean
+
+    /**
+     * Updates full booking details when checking out a HOLD booking.
+     */
+    suspend fun updateBookingDetails(
+        bookingId: String,
+        selectedKwh: Double,
+        totalAmount: Double,
+        newStatus: String
+    ): Boolean
 
     /**
      * Clear all current cached data representing server reset.
@@ -130,7 +140,22 @@ interface ChargingRepository {
     /**
      * Validate a scanned QR code with the server before entering the booking/selection flow.
      */
-    suspend fun validateQRCode(stationId: String): com.example.data.network.QrValidationResponse?
+    suspend fun validateQRCode(stationId: String, driverId: String = ""): com.example.data.network.QrValidationResponse?
+
+    /**
+     * Set a station's availability status.
+     */
+    fun setStationAvailability(stationId: String, isAvailable: Boolean)
+
+    /**
+     * Observable stream of station intents, mapping stationId to the set of driverIds who expressed intent.
+     */
+    val stationIntents: StateFlow<Map<String, Set<String>>>
+
+    /**
+     * Toggles driver's intent for a station.
+     */
+    suspend fun toggleIntent(stationId: String, driverId: String): Boolean
 
     /**
      * Seed initial mock data representing loaded items from the backend server.

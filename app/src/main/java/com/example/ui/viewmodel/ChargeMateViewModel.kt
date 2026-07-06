@@ -37,12 +37,14 @@ class ChargeMateViewModel : ViewModel() {
     }
 
     // Active repository based on selected mode
+    private val _activeRepository = MutableStateFlow<ChargingRepository>(DummyChargingRepository.instance)
+
     val activeRepository: ChargingRepository
-        get() = if (_useLiveServer.value) ApiChargingRepository.instance else DummyChargingRepository.instance
+        get() = _activeRepository.value
 
     // Backward compatibility alias for existing UI screens
     val repository: ChargingRepository
-        get() = activeRepository
+        get() = _activeRepository.value
 
     // UI state flows
     private val _currentRole = MutableStateFlow(ChargeMateRole.UNDECIDED)
@@ -51,8 +53,8 @@ class ChargeMateViewModel : ViewModel() {
     private val _selectedStation = MutableStateFlow<ChargingStation?>(null)
     val selectedStation: StateFlow<ChargingStation?> = _selectedStation.asStateFlow()
 
-    private val _selectedHours = MutableStateFlow(1.0)
-    val selectedHours: StateFlow<Double> = _selectedHours.asStateFlow()
+    private val _selectedKwh = MutableStateFlow(15.0)
+    val selectedKwh: StateFlow<Double> = _selectedKwh.asStateFlow()
 
     private val _activeBooking = MutableStateFlow<ChargingBooking?>(null)
     val activeBooking: StateFlow<ChargingBooking?> = _activeBooking.asStateFlow()
@@ -81,8 +83,15 @@ class ChargeMateViewModel : ViewModel() {
     private val _bookingError = MutableStateFlow<String?>(null)
     val bookingError: StateFlow<String?> = _bookingError.asStateFlow()
 
+    private val _networkError = MutableStateFlow<String?>(null)
+    val networkError: StateFlow<String?> = _networkError.asStateFlow()
+
     fun clearBookingError() {
         _bookingError.value = null
+    }
+
+    fun clearNetworkError() {
+        _networkError.value = null
     }
 
     // EV Compatibility States
@@ -108,21 +117,29 @@ class ChargeMateViewModel : ViewModel() {
     private val _bookings = MutableStateFlow<List<ChargingBooking>>(emptyList())
     val bookings: StateFlow<List<ChargingBooking>> = _bookings.asStateFlow()
 
+    private val _stationIntents = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    val stationIntents: StateFlow<Map<String, Set<String>>> = _stationIntents.asStateFlow()
+
     private var stationsJob: kotlinx.coroutines.Job? = null
     private var bookingsJob: kotlinx.coroutines.Job? = null
+    private var intentsJob: kotlinx.coroutines.Job? = null
 
     init {
         viewModelScope.launch {
             _useLiveServer.collect { isLive ->
                 android.util.Log.d("ChargeMateViewModel", "Repository switched! Live server mode: $isLive")
+                _networkError.value = null
                 val repo = if (isLive) ApiChargingRepository.instance else DummyChargingRepository.instance
+                _activeRepository.value = repo
                 
                 // Clear state when switching modes
                 _stations.value = emptyList()
                 _bookings.value = emptyList()
+                _stationIntents.value = emptyMap()
                 
                 stationsJob?.cancel()
                 bookingsJob?.cancel()
+                intentsJob?.cancel()
                 
                 stationsJob = launch {
                     repo.stations.collect {
@@ -134,12 +151,18 @@ class ChargeMateViewModel : ViewModel() {
                         _bookings.value = it
                     }
                 }
+                intentsJob = launch {
+                    repo.stationIntents.collect {
+                        _stationIntents.value = it
+                    }
+                }
                 if (isLive && _currentUser.value != null) {
                     launch {
                         try {
                             repo.seedServerData(isHost = (_currentRole.value == ChargeMateRole.HOST))
                         } catch (e: Exception) {
                             android.util.Log.e("ChargeMateViewModel", "Error seeding server data upon switch", e)
+                            _networkError.value = "Failed to synchronize with server. Using cached data."
                         }
                     }
                 }
@@ -165,39 +188,45 @@ class ChargeMateViewModel : ViewModel() {
                 android.util.Log.d("ChargeMateViewModel", "Attempting real backend authentication for $email as $roleStr")
                 try {
                     val response = NetworkClient.apiService.login(LoginRequest(email.trim(), password, roleStr))
-                    if (response.isSuccessful && response.body() != null) {
-                        val body = response.body()!!
+                    val body = response.body()
+                    if (response.isSuccessful && body != null) {
                         if (body.status == "success") {
-                            val apiUser = body.user!!
-                            val user = User(
-                                id = apiUser.id,
-                                name = apiUser.name,
-                                email = apiUser.email
-                            )
-                            _currentUser.value = user
-                            _currentRole.value = role
-                            
-                            val savedUserId = apiUser.id
-                            if (role == ChargeMateRole.DRIVER) {
-                                _driverId.value = savedUserId
-                                _driverWalletBalance.value = body.driverProfile?.walletBalance ?: 85.50
+                            val apiUser = body.user
+                            if (apiUser != null) {
+                                val user = User(
+                                    id = apiUser.id,
+                                    name = apiUser.name,
+                                    email = apiUser.email
+                                )
+                                _currentUser.value = user
+                                _currentRole.value = role
+                                
+                                val savedUserId = apiUser.id
+                                if (role == ChargeMateRole.DRIVER) {
+                                    _driverId.value = savedUserId
+                                    _driverWalletBalance.value = body.driverProfile?.walletBalance ?: 85.50
+                                } else {
+                                    _hostId.value = savedUserId
+                                }
+                                
+                                // Save JWT token to ApiChargingRepository
+                                ApiChargingRepository.instance.authToken = body.token ?: ""
+                                
+                                // Seed/load live server data
+                                activeRepository.seedServerData(isHost = (role == ChargeMateRole.HOST))
+                                
+                                if (role == ChargeMateRole.DRIVER) {
+                                    loadEVData()
+                                }
+                                
+                                android.util.Log.d("ChargeMateViewModel", "Real backend login successful! User: ${user.name}")
+                                _isAuthenticating.value = false
+                                onResult(true)
                             } else {
-                                _hostId.value = savedUserId
+                                _authError.value = "User profile was missing in login response."
+                                _isAuthenticating.value = false
+                                onResult(false)
                             }
-                            
-                            // Save JWT token to ApiChargingRepository
-                            ApiChargingRepository.instance.authToken = body.token ?: ""
-                            
-                            // Seed/load live server data
-                            activeRepository.seedServerData(isHost = (role == ChargeMateRole.HOST))
-                            
-                            if (role == ChargeMateRole.DRIVER) {
-                                loadEVData()
-                            }
-                            
-                            android.util.Log.d("ChargeMateViewModel", "Real backend login successful! User: ${user.name}")
-                            _isAuthenticating.value = false
-                            onResult(true)
                         } else {
                             _authError.value = body.message ?: "Authentication failed."
                             _isAuthenticating.value = false
@@ -282,14 +311,22 @@ class ChargeMateViewModel : ViewModel() {
         _selectedStation.value = activeRepository.getStationById(stationId)
     }
 
-    fun selectHours(hours: Double) {
-        _selectedHours.value = hours
+    fun selectKwh(kwh: Double) {
+        _selectedKwh.value = kwh
     }
 
-    fun createHoldBooking(stationId: String, onResult: ((Boolean) -> Unit)? = null) {
+    fun createHoldBooking(stationId: String, kwh: Double = 15.0, onResult: ((Boolean) -> Unit)? = null) {
         viewModelScope.launch {
             try {
-                val success = activeRepository.createHoldBooking(stationId)
+                val success = activeRepository.createHoldBooking(stationId, _driverId.value, kwh)
+                if (success) {
+                    val hb = activeRepository.bookings.value.find { 
+                        it.stationId == stationId && it.bookingStatus == "HOLD" && it.driverId == _driverId.value 
+                    }
+                    if (hb != null) {
+                        _activeBooking.value = hb
+                    }
+                }
                 onResult?.invoke(success)
             } catch (e: Exception) {
                 android.util.Log.e("ChargeMateViewModel", "HOLD booking creation failed", e)
@@ -298,18 +335,18 @@ class ChargeMateViewModel : ViewModel() {
         }
     }
 
-    fun createBooking(stationId: String, driverId: String, hours: Double, price: Double, onResult: (ChargingBooking) -> Unit) {
+    fun createBooking(stationId: String, driverId: String, kwh: Double, price: Double, onResult: (ChargingBooking) -> Unit) {
         _bookingError.value = null
         viewModelScope.launch {
             try {
                 val booking = activeRepository.createChargingBooking(
                     driverId = driverId,
                     stationId = stationId,
-                    selectedHours = hours,
-                    pricePerHour = price
+                    selectedKwh = kwh,
+                    pricePerKwh = price
                 )
                 _activeBooking.value = booking
-                _driverWalletBalance.value = (_driverWalletBalance.value - (hours * price)).coerceAtLeast(0.0)
+                _driverWalletBalance.value = (_driverWalletBalance.value - (kwh * price)).coerceAtLeast(0.0)
                 onResult(booking)
             } catch (e: Exception) {
                 _bookingError.value = e.message ?: "This charging station has already been booked by another driver!"
@@ -321,7 +358,7 @@ class ChargeMateViewModel : ViewModel() {
     fun addStation(
         name: String,
         address: String,
-        pricePerHour: Double,
+        pricePerKwh: Double,
         chargerType: String = "Type 2",
         powerKw: Double = 11.0,
         latitude: Double = 18.5204,
@@ -334,7 +371,7 @@ class ChargeMateViewModel : ViewModel() {
                 hostId = _hostId.value,
                 stationName = name,
                 address = address,
-                pricePerHour = pricePerHour,
+                pricePerKwh = pricePerKwh,
                 isAvailable = true,
                 chargerType = chargerType,
                 powerKw = powerKw,
@@ -346,9 +383,9 @@ class ChargeMateViewModel : ViewModel() {
         }
     }
 
-    fun updatePricePerHour(stationId: String, newPrice: Double) {
+    fun updatePricePerKwh(stationId: String, newPrice: Double) {
         viewModelScope.launch {
-            activeRepository.updatePricePerHour(stationId, newPrice)
+            activeRepository.updatePricePerKwh(stationId, newPrice)
             // Refresh detail screen if same station is selected
             if (_selectedStation.value?.id == stationId) {
                 _selectedStation.value = activeRepository.getStationById(stationId)
@@ -360,7 +397,7 @@ class ChargeMateViewModel : ViewModel() {
         stationId: String,
         name: String,
         address: String,
-        pricePerHour: Double,
+        pricePerKwh: Double,
         chargerType: String,
         powerKw: Double,
         imageUrl: String?,
@@ -373,7 +410,7 @@ class ChargeMateViewModel : ViewModel() {
                 stationId = stationId,
                 name = name,
                 address = address,
-                pricePerHour = pricePerHour,
+                pricePerKwh = pricePerKwh,
                 chargerType = chargerType,
                 powerKw = powerKw,
                 imageUrl = imageUrl,
@@ -404,7 +441,31 @@ class ChargeMateViewModel : ViewModel() {
 
     fun approveBooking(bookingId: String) {
         viewModelScope.launch {
+            val booking = activeRepository.bookings.value.find { it.id == bookingId }
+            if (booking != null && booking.bookingStatus == "HOLD") {
+                _driverWalletBalance.value = (_driverWalletBalance.value - booking.totalAmount).coerceAtLeast(0.0)
+            }
             activeRepository.updateBookingStatus(bookingId, "APPROVED")
+        }
+    }
+
+    fun updateBookingAndApprove(bookingId: String, selectedKwh: Double, pricePerKwh: Double, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val totalCost = selectedKwh * pricePerKwh
+                val success = activeRepository.updateBookingDetails(bookingId, selectedKwh, totalCost, "APPROVED")
+                if (success) {
+                    _driverWalletBalance.value = (_driverWalletBalance.value - totalCost).coerceAtLeast(0.0)
+                    val updated = activeRepository.bookings.value.find { it.id == bookingId }
+                    if (updated != null) {
+                        _activeBooking.value = updated
+                    }
+                }
+                onResult(success)
+            } catch (e: Exception) {
+                android.util.Log.e("ChargeMateViewModel", "Failed to update and approve booking", e)
+                onResult(false)
+            }
         }
     }
 
@@ -422,21 +483,21 @@ class ChargeMateViewModel : ViewModel() {
 
     fun topUpWallet(amount: Double) {
         viewModelScope.launch {
+            _networkError.value = null
             if (_useLiveServer.value) {
                 try {
-                    val response = NetworkClient.apiService.topUpWallet(
-                        token = "Bearer ${ApiChargingRepository.instance.authToken}",
-                        request = TopUpRequest(userId = _driverId.value, amount = amount)
-                    )
-                    if (response.isSuccessful && response.body() != null) {
-                        _driverWalletBalance.value = response.body()!!.walletBalance
-                        android.util.Log.d("ChargeMateViewModel", "Live Wallet top-up successful: new balance = ${response.body()!!.walletBalance}")
+                    val newBalance = activeRepository.topUpWallet(_driverId.value, amount)
+                    if (newBalance != null) {
+                        _driverWalletBalance.value = newBalance
+                        android.util.Log.d("ChargeMateViewModel", "Live Wallet top-up successful: new balance = $newBalance")
                     } else {
-                        android.util.Log.e("ChargeMateViewModel", "Live Wallet top-up failed on server: ${response.code()}")
+                        android.util.Log.e("ChargeMateViewModel", "Live Wallet top-up failed or offline")
+                        _networkError.value = "Wallet top-up failed. Using local balance fallback."
                         _driverWalletBalance.value += amount
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("ChargeMateViewModel", "Live Wallet top-up network exception", e)
+                    _networkError.value = "Wallet top-up network issue. Balance updated locally."
                     _driverWalletBalance.value += amount
                 }
             } else {
@@ -563,6 +624,115 @@ class ChargeMateViewModel : ViewModel() {
                 onResult(true)
             } else {
                 onResult(false)
+            }
+        }
+    }
+
+    fun toggleIntent(stationId: String) {
+        val dId = _driverId.value
+        if (dId.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                activeRepository.toggleIntent(stationId, dId)
+            } catch (e: Exception) {
+                android.util.Log.e("ChargeMateViewModel", "Failed to toggle intent for station $stationId", e)
+            }
+        }
+    }
+
+    // Active Trip / Navigation state for the driver
+    private val _activeTripStationId = MutableStateFlow<String?>(null)
+    val activeTripStationId: StateFlow<String?> = _activeTripStationId.asStateFlow()
+
+    private val _tripDistanceLeftKm = MutableStateFlow(2.5)
+    val tripDistanceLeftKm: StateFlow<Double> = _tripDistanceLeftKm.asStateFlow()
+
+    private val _hasArrivedAtStation = MutableStateFlow(false)
+    val hasArrivedAtStation: StateFlow<Boolean> = _hasArrivedAtStation.asStateFlow()
+
+    fun startTrip(stationId: String) {
+        _activeTripStationId.value = stationId
+        _tripDistanceLeftKm.value = 2.5
+        _hasArrivedAtStation.value = false
+    }
+
+    fun endTrip() {
+        _activeTripStationId.value = null
+        _tripDistanceLeftKm.value = 2.5
+        _hasArrivedAtStation.value = false
+    }
+
+    fun setTripDistanceLeft(distance: Double) {
+        _tripDistanceLeftKm.value = distance
+        if (distance <= 0.0) {
+            _hasArrivedAtStation.value = true
+        }
+    }
+
+    // Direct Plug-and-Supply Charging States
+    private val _isPlugCharging = MutableStateFlow(false)
+    val isPlugCharging: StateFlow<Boolean> = _isPlugCharging.asStateFlow()
+
+    private val _plugChargingStationId = MutableStateFlow<String?>(null)
+    val plugChargingStationId: StateFlow<String?> = _plugChargingStationId.asStateFlow()
+
+    private val _plugChargingKwhUsage = MutableStateFlow(0.0)
+    val plugChargingKwhUsage: StateFlow<Double> = _plugChargingKwhUsage.asStateFlow()
+
+    private val _plugChargingCost = MutableStateFlow(0.0)
+    val plugChargingCost: StateFlow<Double> = _plugChargingCost.asStateFlow()
+
+    private val _plugChargingTargetKwh = MutableStateFlow(25.0)
+    val plugChargingTargetKwh: StateFlow<Double> = _plugChargingTargetKwh.asStateFlow()
+
+    fun startPlugCharging(stationId: String, targetKwh: Double) {
+        _isPlugCharging.value = true
+        _plugChargingStationId.value = stationId
+        _plugChargingKwhUsage.value = 0.0
+        _plugChargingCost.value = 0.0
+        _plugChargingTargetKwh.value = targetKwh
+        
+        // Update station availability to false on server/repository
+        try {
+            activeRepository.setStationAvailability(stationId, false)
+        } catch (e: Exception) {
+            android.util.Log.e("ChargeMateViewModel", "Failed to update station availability", e)
+        }
+    }
+
+    fun updatePlugChargingUsage(kwh: Double, cost: Double) {
+        _plugChargingKwhUsage.value = kwh
+        _plugChargingCost.value = cost
+    }
+
+    fun endPlugCharging(actualKwh: Double, actualCost: Double) {
+        val stationId = _plugChargingStationId.value
+        _isPlugCharging.value = false
+        _plugChargingStationId.value = null
+        
+        // Deduct actual cost from wallet balance
+        _driverWalletBalance.value = (_driverWalletBalance.value - actualCost).coerceAtLeast(0.0)
+        
+        // Mark station as available again
+        if (stationId != null) {
+            try {
+                activeRepository.setStationAvailability(stationId, true)
+                // Register historical booking completed for records
+                viewModelScope.launch {
+                    try {
+                        val booking = activeRepository.createChargingBooking(
+                            driverId = _driverId.value,
+                            stationId = stationId,
+                            selectedKwh = actualKwh,
+                            pricePerKwh = if (actualKwh > 0) (actualCost / actualKwh) else 1.5
+                        )
+                        activeRepository.updateBookingStatus(booking.id, "COMPLETED")
+                    } catch (e: Exception) {
+                        android.util.Log.e("ChargeMateViewModel", "Failed to save plug charging booking", e)
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ChargeMateViewModel", "Failed to complete plug charging on server", e)
             }
         }
     }

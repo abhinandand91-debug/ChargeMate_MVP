@@ -8,8 +8,11 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -17,8 +20,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,6 +61,7 @@ import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
 import kotlinx.coroutines.launch
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.content.ContextCompat
@@ -67,10 +80,15 @@ fun StationMapScreen(
     val coroutineScope = rememberCoroutineScope()
     val stations by viewModel.stations.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
+    val currentDriverId by viewModel.driverId.collectAsState()
     val showOnlyCompatible by viewModel.showOnlyCompatible.collectAsState()
     val carryingOwnCharger by viewModel.carryingOwnCharger.collectAsState()
     val selectedEvProfile by viewModel.selectedEvProfile.collectAsState()
     val evProfiles by viewModel.evProfiles.collectAsState()
+    val stationIntents by viewModel.stationIntents.collectAsState()
+    val activeTripStationId by viewModel.activeTripStationId.collectAsState()
+    val tripDistanceLeftKm by viewModel.tripDistanceLeftKm.collectAsState()
+    val hasArrivedAtStation by viewModel.hasArrivedAtStation.collectAsState()
     var showProfilesManager by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -78,10 +96,11 @@ fun StationMapScreen(
     }
 
     val filteredStations = remember(stations, showOnlyCompatible, selectedEvProfile, carryingOwnCharger) {
-        if (showOnlyCompatible && selectedEvProfile != null) {
+        val currentProfile = selectedEvProfile
+        if (showOnlyCompatible && currentProfile != null) {
             stations.filter { station ->
                 val stationConnector = station.chargerType.replace(" ", "").lowercase()
-                val connectorMatches = selectedEvProfile!!.connectors.any { 
+                val connectorMatches = currentProfile.connectors.any { 
                     it.replace(" ", "").lowercase() == stationConnector 
                 }
                 
@@ -91,7 +110,7 @@ fun StationMapScreen(
                 if (!connectorMatches && !canUseByoc) return@filter false
 
                 val isDC = station.chargerType.contains("CCS", ignoreCase = true) || station.chargerType.contains("DC", ignoreCase = true)
-                val maxPower = if (!isDC) selectedEvProfile!!.maxACPowerKw else selectedEvProfile!!.maxDCPowerKw
+                val maxPower = if (!isDC) currentProfile.maxACPowerKw else currentProfile.maxDCPowerKw
                 
                 if (canUseByoc && !connectorMatches) {
                     true
@@ -112,6 +131,11 @@ fun StationMapScreen(
         )
     )
 
+    val isLocationGranted = remember(locationPermissionState.allPermissionsGranted) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+
     // User/Driver Location
     var driverLocation by remember { mutableStateOf<LatLng?>(null) }
     
@@ -122,9 +146,17 @@ fun StationMapScreen(
         position = CameraPosition.fromLatLngZoom(defaultLocation, 13f)
     }
 
+    // Request permissions once on entry if not already granted
+    LaunchedEffect(Unit) {
+        if (!isLocationGranted) {
+            kotlinx.coroutines.delay(500)
+            locationPermissionState.launchMultiplePermissionRequest()
+        }
+    }
+
     // Load driver's actual location if permissions granted
-    LaunchedEffect(locationPermissionState.allPermissionsGranted) {
-        if (locationPermissionState.allPermissionsGranted) {
+    LaunchedEffect(isLocationGranted) {
+        if (isLocationGranted) {
             val loc = LocationProvider.getCurrentLocation(context)
             if (loc != null) {
                 val driverLatLng = LatLng(loc.latitude, loc.longitude)
@@ -133,9 +165,6 @@ fun StationMapScreen(
                     CameraUpdateFactory.newLatLngZoom(driverLatLng, 13f)
                 )
             }
-        } else {
-            // Request permissions on entry
-            locationPermissionState.launchMultiplePermissionRequest()
         }
     }
 
@@ -170,86 +199,116 @@ fun StationMapScreen(
             .fillMaxSize()
             .testTag("station_map_screen")
     ) {
-        // Google Map composable
-        GoogleMap(
-            modifier = Modifier.fillMaxSize(),
-            cameraPositionState = cameraPositionState,
-            properties = MapProperties(
-                isMyLocationEnabled = locationPermissionState.allPermissionsGranted
-            ),
-            uiSettings = MapUiSettings(
-                myLocationButtonEnabled = locationPermissionState.allPermissionsGranted,
-                zoomControlsEnabled = false
-            ),
-            onMapClick = {
-                selectedStation = null
+        val isGmsAvailable = remember(context) {
+            try {
+                val availability = com.google.android.gms.common.GoogleApiAvailability.getInstance()
+                val resultCode = availability.isGooglePlayServicesAvailable(context)
+                resultCode == com.google.android.gms.common.ConnectionResult.SUCCESS
+            } catch (e: Throwable) {
+                false
             }
-        ) {
-            // Driver/User actual vehicle location marker
-            driverLocation?.let { dLoc ->
-                val carIcon = remember {
-                    try {
-                        bitmapDescriptorFromVector(context, com.example.R.drawable.ic_car)
-                    } catch (e: Exception) {
-                        null
-                    }
-                }
-                Marker(
-                    state = MarkerState(position = dLoc),
-                    title = "My Vehicle",
-                    snippet = "Active EV Driver Location",
-                    icon = carIcon ?: BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
-                )
-            }
+        }
 
-            // Add markers for all stations
-            filteredStations.forEach { station ->
-                val stationLatLng = LatLng(station.latitude, station.longitude)
-                val occupiedBooking = bookings.find { it.stationId == station.id && it.bookingStatus == "APPROVED" }
-                val isAvailable = occupiedBooking == null
-                
-                val stationIcon = remember(isAvailable) {
-                    try {
-                        val resId = if (isAvailable) {
-                            com.example.R.drawable.ic_station_available
+        if (isGmsAvailable) {
+            // Google Map composable
+            GoogleMap(
+                modifier = Modifier.fillMaxSize(),
+                cameraPositionState = cameraPositionState,
+                properties = MapProperties(
+                    isMyLocationEnabled = isLocationGranted
+                ),
+                uiSettings = MapUiSettings(
+                    myLocationButtonEnabled = isLocationGranted,
+                    zoomControlsEnabled = false
+                ),
+                onMapClick = {
+                    selectedStation = null
+                }
+            ) {
+                // Driver/User actual vehicle location marker
+                driverLocation?.let { dLoc ->
+                    val carIcon = remember {
+                        try {
+                            bitmapDescriptorFromVector(context, com.example.R.drawable.ic_car)
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                    Marker(
+                        state = MarkerState(position = dLoc),
+                        title = "My Vehicle",
+                        snippet = "Active EV Driver Location",
+                        icon = carIcon ?: BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
+                    )
+                }
+
+                // Add markers for all stations
+                filteredStations.forEach { station ->
+                    val stationLatLng = LatLng(station.latitude, station.longitude)
+                    val occupiedBooking = bookings.find { b ->
+                        b.stationId == station.id && (
+                            b.bookingStatus == "APPROVED" ||
+                            b.bookingStatus == "PENDING"
+                        )
+                    }
+                    val isAvailable = occupiedBooking == null
+                    
+                    val stationIcon = remember(isAvailable) {
+                        try {
+                            val resId = if (isAvailable) {
+                                com.example.R.drawable.ic_station_available
+                            } else {
+                                com.example.R.drawable.ic_station_unavailable
+                            }
+                            bitmapDescriptorFromVector(context, resId)
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+
+                    Marker(
+                        state = MarkerState(position = stationLatLng),
+                        title = station.stationName,
+                        snippet = if (isAvailable) {
+                            "Available - ₹${station.pricePerKwh}/kWh"
                         } else {
-                            com.example.R.drawable.ic_station_unavailable
+                            getRemainingOccupiedTimeText(occupiedBooking)
+                        },
+                        icon = stationIcon ?: BitmapDescriptorFactory.defaultMarker(
+                            if (isAvailable) BitmapDescriptorFactory.HUE_GREEN 
+                            else BitmapDescriptorFactory.HUE_RED
+                        ),
+                        onClick = {
+                            selectedStation = station
+                            coroutineScope.launch {
+                                cameraPositionState.animate(CameraUpdateFactory.newLatLng(stationLatLng))
+                            }
+                            true
                         }
-                        bitmapDescriptorFromVector(context, resId)
-                    } catch (e: Exception) {
-                        null
-                    }
+                    )
                 }
 
-                Marker(
-                    state = MarkerState(position = stationLatLng),
-                    title = station.stationName,
-                    snippet = if (isAvailable) {
-                        "Available - ₹${station.pricePerHour}/hr"
-                    } else {
-                        getRemainingOccupiedTimeText(occupiedBooking)
-                    },
-                    icon = stationIcon ?: BitmapDescriptorFactory.defaultMarker(
-                        if (isAvailable) BitmapDescriptorFactory.HUE_GREEN else BitmapDescriptorFactory.HUE_RED
-                    ),
-                    onClick = {
-                        selectedStation = station
-                        coroutineScope.launch {
-                            cameraPositionState.animate(CameraUpdateFactory.newLatLng(stationLatLng))
-                        }
-                        true
-                    }
-                )
+                // Draw driving route polyline if available
+                routeDetails?.let { details ->
+                    Polyline(
+                        points = details.polylinePoints,
+                        color = MaterialTheme.colorScheme.primary,
+                        width = 12f
+                    )
+                }
             }
-
-            // Draw driving route polyline if available
-            routeDetails?.let { details ->
-                Polyline(
-                    points = details.polylinePoints,
-                    color = MaterialTheme.colorScheme.primary,
-                    width = 12f
-                )
-            }
+        } else {
+            // Render beautiful Interactive Mock Map Canvas Fallback (100% crash proof)
+            MockInteractiveMapCanvas(
+                modifier = Modifier.fillMaxSize(),
+                stations = filteredStations,
+                selectedStation = selectedStation,
+                onSelectStation = { selectedStation = it },
+                driverLocation = driverLocation,
+                bookings = bookings,
+                stationIntents = stationIntents,
+                onMapClick = { selectedStation = null }
+            )
         }
 
         // Overlay: Top controls grouped in a column
@@ -413,7 +472,12 @@ fun StationMapScreen(
                                 null
                             }
 
-                            val occupiedBooking = bookings.find { it.stationId == station.id && it.bookingStatus == "APPROVED" }
+                            val occupiedBooking = bookings.find { b ->
+                                b.stationId == station.id && (
+                                    b.bookingStatus == "APPROVED" ||
+                                    b.bookingStatus == "PENDING"
+                                )
+                            }
                             val isAvailable = occupiedBooking == null
 
                             Card(
@@ -488,10 +552,12 @@ fun StationMapScreen(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
-                                                text = if (isAvailable) "Available" else "Occupied",
+                                                text = if (isAvailable) "Available" 
+                                                       else "Occupied",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isAvailable) successContentColors() else MaterialTheme.colorScheme.error
+                                                color = if (isAvailable) successContentColors() 
+                                                        else MaterialTheme.colorScheme.error
                                             )
                                             Text(
                                                 text = "•",
@@ -499,7 +565,7 @@ fun StationMapScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Text(
-                                                text = "₹${station.pricePerHour}/hr",
+                                                text = "₹${station.pricePerKwh}/kWh",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 fontWeight = FontWeight.Bold
@@ -537,7 +603,11 @@ fun StationMapScreen(
             AnimatedVisibility(
                 visible = selectedStation != null,
                 enter = slideInVertically(initialOffsetY = { it }),
-                exit = slideOutVertically(targetOffsetY = { it })
+                exit = slideOutVertically(targetOffsetY = { it }),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp)
             ) {
                 selectedStation?.let { station ->
                     val distanceKm = if (driverLocation != null) {
@@ -549,12 +619,18 @@ fun StationMapScreen(
                         null
                     }
 
-                    val occupiedBooking = bookings.find { it.stationId == station.id && it.bookingStatus == "APPROVED" }
+                    val occupiedBooking = bookings.find { b ->
+                        b.stationId == station.id && (
+                            b.bookingStatus == "APPROVED" ||
+                            b.bookingStatus == "PENDING"
+                        )
+                    }
                     val isAvailable = occupiedBooking == null
 
                     ElevatedCard(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(500.dp)
                             .padding(horizontal = 16.dp)
                             .testTag("selected_station_map_sheet"),
                         shape = RoundedCornerShape(24.dp),
@@ -562,12 +638,31 @@ fun StationMapScreen(
                             containerColor = MaterialTheme.colorScheme.surface
                         )
                     ) {
-                        Column(
+                        var showThumbsUp by remember { mutableStateOf(false) }
+                        val intentsForThisStation = stationIntents[station.id] ?: emptySet()
+                        val hasMyIntent = intentsForThisStation.contains(currentDriverId)
+                        val intentCount = intentsForThisStation.size
+
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.Center
                         ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                // 1. Scrollable Info Area
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
                             if (!station.imageUrl.isNullOrEmpty()) {
                                 coil.compose.AsyncImage(
                                     model = station.imageUrl,
@@ -601,15 +696,16 @@ fun StationMapScreen(
                                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
                                             Text(
-                                                text = if (isAvailable) "Available" else "Occupied",
+                                                text = if (isAvailable) "Available" 
+                                                       else "Occupied",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (isAvailable) successContentColors()
-                                                else MaterialTheme.colorScheme.onErrorContainer
+                                                       else MaterialTheme.colorScheme.onErrorContainer
                                             )
                                         }
                                         Text(
-                                            text = "₹${station.pricePerHour}/hr",
+                                            text = "₹${station.pricePerKwh}/kWh",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = MaterialTheme.colorScheme.primary
@@ -631,11 +727,41 @@ fun StationMapScreen(
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
+                                    
+                                    val isSocketType = station.chargerType.lowercase().contains("wall") || station.chargerType.lowercase().contains("socket") || station.chargerType.lowercase().contains("outlet") || station.chargerType.lowercase().contains("universal")
+                                    if (isSocketType) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(vertical = 4.dp)
+                                                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                                .border(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Power,
+                                                    contentDescription = "Socket Badge",
+                                                    tint = MaterialTheme.colorScheme.tertiary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = "Standard Socket (BYOC - Carry Own Cable/Adapter)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     Text(
                                         text = station.address,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -683,9 +809,10 @@ fun StationMapScreen(
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        val currentProf = selectedEvProfile
                                         Text(
-                                            text = if (selectedEvProfile != null) {
-                                                "${selectedEvProfile!!.brand} ${selectedEvProfile!!.model}"
+                                            text = if (currentProf != null) {
+                                                "${currentProf.brand} ${currentProf.model}"
                                             } else {
                                                 "No EV Profile Selected"
                                             },
@@ -893,68 +1020,356 @@ fun StationMapScreen(
                                 }
                             }
 
-                            // Action buttons row
-                            Row(
+
+                             Spacer(modifier = Modifier.height(8.dp))
+
+                             // Active Intent Queue Card displaying drivers in queue
+                             Card(
+                                 modifier = Modifier.fillMaxWidth(),
+                                 colors = CardDefaults.cardColors(
+                                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
+                                 ),
+                                 shape = RoundedCornerShape(12.dp),
+                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                             ) {
+                                 Column(
+                                     modifier = Modifier.padding(12.dp),
+                                     verticalArrangement = Arrangement.spacedBy(8.dp)
+                                 ) {
+                                     Text(
+                                         text = "Active Intent Queue (${intentsForThisStation.size})",
+                                         style = MaterialTheme.typography.titleSmall,
+                                         fontWeight = FontWeight.Bold,
+                                         color = MaterialTheme.colorScheme.primary
+                                     )
+                                     if (intentsForThisStation.isEmpty()) {
+                                         Text(
+                                             text = "No drivers have expressed intent yet. Be the first!",
+                                             style = MaterialTheme.typography.bodySmall,
+                                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                                         )
+                                     } else {
+                                         Column(
+                                             verticalArrangement = Arrangement.spacedBy(6.dp)
+                                         ) {
+                                             intentsForThisStation.forEachIndexed { index, driver ->
+                                                 val isMe = driver == currentDriverId
+                                                 Row(
+                                                     verticalAlignment = Alignment.CenterVertically,
+                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                     modifier = Modifier.fillMaxWidth()
+                                                 ) {
+                                                     Icon(
+                                                         imageVector = if (isMe) Icons.Default.Person else Icons.Default.AccountCircle,
+                                                         contentDescription = null,
+                                                         tint = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                         modifier = Modifier.size(16.dp)
+                                                     )
+                                                     Text(
+                                                         text = if (isMe) "Driver: $driver (You)" else "Driver: $driver",
+                                                         style = MaterialTheme.typography.bodySmall,
+                                                         fontWeight = if (isMe) FontWeight.Bold else FontWeight.Normal,
+                                                         color = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                     )
+                                                     Spacer(modifier = Modifier.weight(1f))
+                                                     androidx.compose.material3.Badge(
+                                                         containerColor = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                                                     ) {
+                                                         Text(
+                                                             text = "#${index + 1}",
+                                                             color = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                             style = MaterialTheme.typography.labelSmall
+                                                         )
+                                                     }
+                                                 }
+                                             }
+                                         }
+                                     }
+                                 }
+                             }
+                            } // Close Scrollable Info Area
+
+                            // 2. Fixed Bottom Actions Area
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                // Navigate external fallback button
-                                OutlinedButton(
+                                // Primary "Show Intent" CTA button
+                                Button(
                                     onClick = {
-                                        val gmmIntentUri = Uri.parse("google.navigation:q=${station.latitude},${station.longitude}")
-                                        val mapIntent = Intent(Intent.ACTION_VIEW, gmmIntentUri).apply {
-                                            setPackage("com.google.android.apps.maps")
-                                        }
-                                        if (mapIntent.resolveActivity(context.packageManager) != null) {
-                                            context.startActivity(mapIntent)
-                                        } else {
-                                            val fallbackUri = Uri.parse("geo:${station.latitude},${station.longitude}?q=${Uri.encode(station.stationName)}")
-                                            val fallbackIntent = Intent(Intent.ACTION_VIEW, fallbackUri)
-                                            context.startActivity(fallbackIntent)
+                                        val intentsBefore = stationIntents[station.id] ?: emptySet()
+                                        val alreadyHas = intentsBefore.contains(currentDriverId)
+                                        viewModel.toggleIntent(station.id)
+                                        if (!alreadyHas) {
+                                            showThumbsUp = true
                                         }
                                     },
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .fillMaxWidth()
                                         .height(50.dp)
+                                        .testTag("sheet_express_intent_full_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (hasMyIntent) MaterialTheme.colorScheme.secondaryContainer 
+                                                         else MaterialTheme.colorScheme.primary,
+                                        contentColor = if (hasMyIntent) MaterialTheme.colorScheme.onSecondaryContainer 
+                                                       else MaterialTheme.colorScheme.onPrimary
+                                    )
+                                ) {
+                                    val btnIcon = if (hasMyIntent) Icons.Default.CheckCircle else Icons.Default.Bolt
+                                    val btnText = if (hasMyIntent) "Intent Shown ($intentCount)" else "Show Intent to Charge ($intentCount)"
+                                    Icon(imageVector = btnIcon, contentDescription = btnText, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(btnText, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
+                                }
+
+                                // Secondary Navigation Button (Triggers immersive in-app guidance simulator)
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.startTrip(station.id)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
                                         .testTag("sheet_navigate_button"),
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
                                 ) {
-                                    Icon(imageVector = Icons.Default.Navigation, contentDescription = "Navigate")
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Navigate", fontWeight = FontWeight.Bold)
-                                }
-
-                                // Interactive Scan QR button (driver has to scan physically to unlock charger)
-                                Button(
-                                    onClick = { onNavigateToScanner?.invoke() },
-                                    enabled = isAvailable,
-                                    modifier = Modifier
-                                        .weight(1.2f)
-                                        .height(50.dp)
-                                        .testTag("sheet_scan_qr_button"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
-                                    )
-                                ) {
-                                    val btnIcon = if (isAvailable) Icons.Default.QrCodeScanner else Icons.Default.Lock
-                                    val btnText = if (isAvailable) "Scan QR to Unlock" else "Station Occupied"
-                                    Icon(
-                                        imageVector = btnIcon, 
-                                        contentDescription = btnText,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(btnText, fontWeight = FontWeight.Bold)
+                                    Icon(imageVector = Icons.Default.Navigation, contentDescription = "Navigate", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Navigate", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
+                    }
+                }
+            }
+        }
+
+        // -------------------------------------------------------------
+        // IN-APP GPS ACTIVE NAVIGATION / TRIP SIMULATOR OVERLAY
+        // -------------------------------------------------------------
+        activeTripStationId?.let { tripStationId ->
+            val tripStation = stations.find { it.id == tripStationId }
+            if (tripStation != null) {
+                // Auto Driving Simulation logic
+                var isAutoDriving by remember { mutableStateOf(false) }
+                LaunchedEffect(isAutoDriving, tripDistanceLeftKm) {
+                    if (isAutoDriving && tripDistanceLeftKm > 0.0) {
+                        kotlinx.coroutines.delay(1000)
+                        val nextDist = (tripDistanceLeftKm - 0.5).coerceAtLeast(0.0)
+                        viewModel.setTripDistanceLeft(nextDist)
+                        if (nextDist <= 0.0) {
+                            isAutoDriving = false
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.85f))
+                        .clickable(enabled = false) {}, // intercept clicks
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth(0.9f)
+                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
+                            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp))
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // GPS Active Navigation Header
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Navigation,
+                                contentDescription = "Navigation icon",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "GPS ACTIVE GUIDANCE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Navigating to ${tripStation.stationName}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        // Direction Indicator HUD
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (hasArrivedAtStation) Icons.Default.CheckCircle 
+                                                  else if (tripDistanceLeftKm > 1.5) Icons.AutoMirrored.Filled.ArrowForward
+                                                  else Icons.Default.Navigation,
+                                    contentDescription = "HUD icon",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = if (hasArrivedAtStation) "You have arrived at your destination!"
+                                               else if (tripDistanceLeftKm > 1.5) "In 400m, turn right onto Ganeshkhind Road"
+                                               else "Continue straight for 1km toward ${tripStation.stationName}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (hasArrivedAtStation) "Directly next to physical charger QR code"
+                                               else "Estimated remaining time: ${(tripDistanceLeftKm * 2).toInt()} mins",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        // Progress Indicator / Distance left
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Remaining Distance:", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = String.format("%.1f km", tripDistanceLeftKm),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (hasArrivedAtStation) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { ((2.5 - tripDistanceLeftKm) / 2.5).toFloat().coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        }
+
+                        // Simulation Control Buttons
+                        if (!hasArrivedAtStation) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { isAutoDriving = !isAutoDriving },
+                                    modifier = Modifier.weight(1f).testTag("nav_auto_drive_button"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isAutoDriving) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = if (isAutoDriving) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                ) {
+                                    Icon(imageVector = if (isAutoDriving) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (isAutoDriving) "Pause Drive" else "Auto Drive")
+                                }
+
+                                Button(
+                                    onClick = { 
+                                        isAutoDriving = false
+                                        viewModel.setTripDistanceLeft(0.0) 
+                                    },
+                                    modifier = Modifier.weight(1f).testTag("nav_arrive_instantly_button"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                                ) {
+                                    Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Arrive Now")
+                                }
+                            }
+                        } else {
+                            // Arrived! Action triggers
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)),
+                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        "ARRIVED AT PHYSICAL STATION",
+                                        fontWeight = FontWeight.Black,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        "You are now standing directly next to the smart plug charging station. Scan the printed physical QR code to immediately configure energy supply.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        textAlign = TextAlign.Center,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            // Massive SCAN QR CTA Button
+                            Button(
+                                onClick = {
+                                    viewModel.endTrip()
+                                    onNavigateToScanner?.invoke()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .testTag("nav_scan_qr_button"),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(imageVector = Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(24.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Scan Station QR Code", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+
+                        // Cancel guidance button
+                        OutlinedButton(
+                            onClick = { viewModel.endTrip() },
+                            modifier = Modifier.fillMaxWidth().testTag("nav_cancel_guidance_button"),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                        ) {
+                            Icon(imageVector = Icons.Default.Close, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Cancel Guidance", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
     }
+}
+}
 }
 
 // Haversine distance calculator for straight line estimates
@@ -978,15 +1393,56 @@ private fun bitmapDescriptorFromVector(context: Context, vectorResId: Int): com.
     return BitmapDescriptorFactory.fromBitmap(bitmap)
 }
 
+private fun isBookingHoldActive(booking: ChargingBooking): Boolean {
+    if (booking.bookingStatus == "APPROVED") return true
+    if (booking.bookingStatus == "HOLD" || booking.bookingStatus == "PENDING") {
+        val createdAtStr = booking.createdAt ?: return false
+        return try {
+            val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            val createdDate = format.parse(createdAtStr) ?: return false
+            val holdDuration = 10 * 60 * 1000L // 10 minutes
+            val elapsed = System.currentTimeMillis() - createdDate.time
+            elapsed < holdDuration
+        } catch (e: Exception) {
+            false
+        }
+    }
+    return false
+}
+
 private fun getRemainingOccupiedTimeText(booking: ChargingBooking?): String {
     if (booking == null) return "Occupied"
-    val createdAtStr = booking.createdAt ?: return "Occupied (${booking.selectedHours} hrs)"
+    val createdAtStr = booking.createdAt ?: return "Occupied"
+    
+    if (booking.bookingStatus == "HOLD" || booking.bookingStatus == "PENDING") {
+        return try {
+            val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            val createdDate = format.parse(createdAtStr) ?: return "Blocked"
+            val holdDuration = 10 * 60 * 1000L
+            val elapsed = System.currentTimeMillis() - createdDate.time
+            val remainingMillis = holdDuration - elapsed
+            if (remainingMillis <= 0) {
+                "Hold Expired"
+            } else {
+                val remainingMinutes = remainingMillis / (60 * 1000)
+                "Blocked ($remainingMinutes m left)"
+            }
+        } catch (e: Exception) {
+            "Blocked"
+        }
+    }
+    
     return try {
         val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }
-        val createdDate = format.parse(createdAtStr) ?: return "Occupied (${booking.selectedHours} hrs)"
-        val totalMillis = (booking.selectedHours * 60 * 60 * 1000).toLong()
+        val createdDate = format.parse(createdAtStr) ?: return "Occupied (${booking.selectedKwh} kWh)"
+        val estimatedHours = booking.selectedKwh / 11.0 // Estimate duration based on standard 11kW speed
+        val totalMillis = (estimatedHours * 60 * 60 * 1000).toLong()
         val endDateMillis = createdDate.time + totalMillis
         val remainingMillis = endDateMillis - System.currentTimeMillis()
         
@@ -1003,7 +1459,7 @@ private fun getRemainingOccupiedTimeText(booking: ChargingBooking?): String {
             }
         }
     } catch (e: Exception) {
-        "Occupied (${booking.selectedHours} hrs)"
+        "Occupied (${booking.selectedKwh} kWh)"
     }
 }
 
@@ -1156,54 +1612,52 @@ fun EVFilterControlPanel(
                 )
             }
 
-            if (selectedProfile != null) {
-                Divider(
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    thickness = 1.dp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
+            Divider(
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                thickness = 1.dp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Power,
-                            contentDescription = "Own Charger Option",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Carrying own portable charger/cable",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Allows charging at Wall Outlets & Type 2 sockets",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = carryingOwnCharger,
-                        onCheckedChange = onToggleCarryingOwnCharger,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier.testTag("map_carrying_own_charger_switch")
+                    Icon(
+                        imageVector = Icons.Default.Power,
+                        contentDescription = "Own Charger Option",
+                        tint = if (carryingOwnCharger) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
                     )
+                    Column {
+                        Text(
+                            text = "Carrying portable charger (BYOC Mode)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (carryingOwnCharger) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Unlocks standard wall sockets & power outlets on map",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+                Switch(
+                    checked = carryingOwnCharger,
+                    onCheckedChange = onToggleCarryingOwnCharger,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.testTag("map_carrying_own_charger_switch")
+                )
             }
         }
     }
@@ -1232,6 +1686,7 @@ fun EVProfilesManagerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth(0.95f),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1453,7 +1908,9 @@ fun EVProfilesManagerDialog(
                         fontWeight = FontWeight.Bold
                     )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("Type2", "CCS2", "Type1", "CHAdeMO").forEach { conn ->
@@ -1658,3 +2115,205 @@ private data class Quadruple<A, B, C, D>(
     val third: C,
     val fourth: D
 )
+
+@Composable
+fun MockInteractiveMapCanvas(
+    modifier: Modifier = Modifier,
+    stations: List<ChargingStation>,
+    selectedStation: ChargingStation?,
+    onSelectStation: (ChargingStation) -> Unit,
+    driverLocation: LatLng?,
+    bookings: List<ChargingBooking>,
+    stationIntents: Map<String, Set<String>>,
+    onMapClick: () -> Unit
+) {
+    var zoomLevel by remember { mutableStateOf(1.0f) }
+    var offsetX by remember { mutableStateOf(0f) }
+    var offsetY by remember { mutableStateOf(0f) }
+
+    val centerLat = 18.5204
+    val centerLng = 73.8567
+
+    BoxWithConstraints(
+        modifier = modifier
+            .background(Color(0xFF0F1115))
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    zoomLevel = (zoomLevel * zoom).coerceIn(0.6f, 2.5f)
+                    offsetX += pan.x
+                    offsetY += pan.y
+                }
+            }
+    ) {
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        val centerX = width / 2f
+        val centerY = height / 2f
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val gridSpacing = 60f * zoomLevel
+            val startX = offsetX % gridSpacing
+            val startY = offsetY % gridSpacing
+
+            var x = startX
+            while (x < size.width) {
+                drawLine(
+                    color = Color(0xFF1E222A).copy(alpha = 0.6f),
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1f
+                )
+                x += gridSpacing
+            }
+            var y = startY
+            while (y < size.height) {
+                drawLine(
+                    color = Color(0xFF1E222A).copy(alpha = 0.6f),
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1f
+                )
+                y += gridSpacing
+            }
+
+            drawCircle(
+                color = Color(0xFF00E676).copy(alpha = 0.05f),
+                center = Offset(centerX + offsetX, centerY + offsetY),
+                radius = 300f * zoomLevel,
+                style = Stroke(width = 2f)
+            )
+            drawCircle(
+                color = Color(0xFF00E676).copy(alpha = 0.02f),
+                center = Offset(centerX + offsetX, centerY + offsetY),
+                radius = 600f * zoomLevel,
+                style = Stroke(width = 2f)
+            )
+
+            if (selectedStation != null && driverLocation != null) {
+                val scale = 14000f * zoomLevel
+                val sX = centerX + (selectedStation.longitude - centerLng).toFloat() * scale + offsetX
+                val sY = centerY - (selectedStation.latitude - centerLat).toFloat() * scale + offsetY
+                val dX = centerX + (driverLocation.longitude - centerLng).toFloat() * scale + offsetX
+                val dY = centerY - (driverLocation.latitude - centerLat).toFloat() * scale + offsetY
+
+                val pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(15f, 15f), 0f)
+                drawLine(
+                    color = Color(0xFF00E676),
+                    start = Offset(dX, dY),
+                    end = Offset(sX, sY),
+                    strokeWidth = 6f,
+                    pathEffect = pathEffect
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) { onMapClick() }
+        )
+
+        val scale = 14000f * zoomLevel
+
+        driverLocation?.let { loc ->
+            val vX = centerX + (loc.longitude - centerLng).toFloat() * scale + offsetX
+            val vY = centerY - (loc.latitude - centerLat).toFloat() * scale + offsetY
+
+            Box(
+                modifier = Modifier
+                    .offset(
+                        x = (vX / LocalContext.current.resources.displayMetrics.density).dp - 24.dp,
+                        y = (vY / LocalContext.current.resources.displayMetrics.density).dp - 24.dp
+                    )
+                    .size(48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(Color(0xFF2196F3).copy(alpha = 0.2f), CircleShape)
+                )
+                Icon(
+                    imageVector = Icons.Default.DirectionsCar,
+                    contentDescription = "My Vehicle",
+                    tint = Color(0xFF2196F3),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        stations.forEach { station ->
+            val sX = centerX + (station.longitude - centerLng).toFloat() * scale + offsetX
+            val sY = centerY - (station.latitude - centerLat).toFloat() * scale + offsetY
+
+            val occupiedBooking = bookings.find { b ->
+                b.stationId == station.id && (
+                    b.bookingStatus == "APPROVED" ||
+                    b.bookingStatus == "PENDING"
+                )
+            }
+            val isAvailable = occupiedBooking == null
+            val isSelected = selectedStation?.id == station.id
+
+            Box(
+                modifier = Modifier
+                    .offset(
+                        x = (sX / LocalContext.current.resources.displayMetrics.density).dp - 20.dp,
+                        y = (sY / LocalContext.current.resources.displayMetrics.density).dp - 20.dp
+                    )
+                    .size(40.dp)
+                    .clickable { onSelectStation(station) },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (isSelected) 36.dp else 24.dp)
+                        .background(
+                            color = if (isAvailable) Color(0xFF00E676).copy(alpha = 0.25f) else Color(0xFFFF5252).copy(alpha = 0.25f),
+                            shape = CircleShape
+                        )
+                )
+                
+                Surface(
+                    shape = CircleShape,
+                    color = if (isAvailable) Color(0xFF00E676) else Color(0xFFFF5252),
+                    modifier = Modifier.size(16.dp),
+                    border = BorderStroke(2.dp, Color.White)
+                ) {}
+            }
+        }
+
+        Card(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 80.dp, start = 16.dp, end = 16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.92f)
+            ),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = "Safe Map Mode",
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Running in Safe Offline Map Mode",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}

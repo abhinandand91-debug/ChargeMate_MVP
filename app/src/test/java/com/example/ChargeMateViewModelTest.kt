@@ -51,7 +51,7 @@ class ChargeMateViewModelTest {
         viewModel.addStation(
             name = "Test Super Charger",
             address = "123 Solar Way, Sunnyvale",
-            pricePerHour = 4.25
+            pricePerKwh = 4.25
         )
 
         testDispatcher.scheduler.advanceUntilIdle()
@@ -61,7 +61,7 @@ class ChargeMateViewModelTest {
 
         val addedStation = updatedStations.find { it.stationName == "Test Super Charger" }
         assertNotNull(addedStation)
-        assertEquals(4.25, addedStation!!.pricePerHour, 0.001)
+        assertEquals(4.25, addedStation!!.pricePerKwh, 0.001)
         assertEquals("123 Solar Way, Sunnyvale", addedStation.address)
     }
 
@@ -72,18 +72,18 @@ class ChargeMateViewModelTest {
         viewModel.addStation(
             name = "Adjustable Charger",
             address = "Price Street",
-            pricePerHour = 2.00
+            pricePerKwh = 2.00
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
         val station = viewModel.stations.value.first { it.stationName == "Adjustable Charger" }
         
         // Update price
-        viewModel.updatePricePerHour(station.id, 5.50)
+        viewModel.updatePricePerKwh(station.id, 5.50)
         testDispatcher.scheduler.advanceUntilIdle()
 
         val updatedStation = viewModel.stations.value.first { it.id == station.id }
-        assertEquals(5.50, updatedStation.pricePerHour, 0.001)
+        assertEquals(5.50, updatedStation.pricePerKwh, 0.001)
     }
 
     @Test
@@ -93,14 +93,14 @@ class ChargeMateViewModelTest {
         viewModel.createBooking(
             stationId = "station_abc",
             driverId = "driver_john",
-            hours = 2.5,
+            kwh = 2.5,
             price = 3.0,
             onResult = { booking ->
                 assertNotNull(booking)
                 assertEquals("station_abc", booking.stationId)
                 assertEquals("driver_john", booking.driverId)
-                assertEquals(2.5, booking.selectedHours, 0.001)
-                assertEquals(3.0, booking.pricePerHour, 0.001)
+                assertEquals(2.5, booking.selectedKwh, 0.001)
+                assertEquals(3.0, booking.pricePerKwh, 0.001)
                 assertEquals(7.5, booking.totalAmount, 0.001)
             }
         )
@@ -117,5 +117,45 @@ class ChargeMateViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(110.50, viewModel.driverWalletBalance.value, 0.001)
+    }
+
+    @Test
+    fun testViewModel_oneStationIntentConstraint() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        var loginSuccess = false
+        viewModel.loginWithServer("john@example.com", "password", ChargeMateRole.DRIVER) { success ->
+            loginSuccess = success
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(loginSuccess)
+
+        val driverId = viewModel.driverId.value
+        assertTrue(driverId.isNotEmpty())
+
+        // Express intent on station_seed_1
+        viewModel.toggleIntent("station_seed_1")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Verify driver is in station_seed_1 intent set
+        val intents1 = viewModel.stationIntents.value
+        assertTrue(intents1["station_seed_1"]?.contains(driverId) == true)
+
+        // Express intent on station_seed_2
+        viewModel.toggleIntent("station_seed_2")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Verify driver is in station_seed_2 intent set and NOT in station_seed_1 anymore
+        val intents2 = viewModel.stationIntents.value
+        assertTrue(intents2["station_seed_2"]?.contains(driverId) == true)
+        assertTrue(intents2["station_seed_1"]?.contains(driverId) != true)
+
+        // Toggle intent OFF for station_seed_2
+        viewModel.toggleIntent("station_seed_2")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Verify driver is NOT in station_seed_2 anymore
+        val intents3 = viewModel.stationIntents.value
+        assertTrue(intents3["station_seed_2"]?.contains(driverId) != true)
     }
 }

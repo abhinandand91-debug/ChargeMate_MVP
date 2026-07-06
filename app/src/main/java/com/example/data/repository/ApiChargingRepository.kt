@@ -28,6 +28,63 @@ class ApiChargingRepository : ChargingRepository {
     private val _bookings = MutableStateFlow<List<ChargingBooking>>(emptyList())
     override val bookings: StateFlow<List<ChargingBooking>> = _bookings.asStateFlow()
 
+    private val _stationIntents = MutableStateFlow<Map<String, Set<String>>>(
+        mapOf(
+            "station_seed_1" to setOf("driver_23", "driver_45", "driver_67"),
+            "station_seed_2" to setOf("driver_12"),
+            "station_seed_3" to setOf("driver_8", "driver_9", "driver_10", "driver_11", "driver_12")
+        )
+    )
+    override val stationIntents: StateFlow<Map<String, Set<String>>> = _stationIntents.asStateFlow()
+
+    override suspend fun toggleIntent(stationId: String, driverId: String): Boolean {
+        try {
+            val response = NetworkClient.apiService.toggleIntent("Bearer $authToken", stationId)
+            if (response.isSuccessful && response.body() != null) {
+                val body = response.body()!!
+                val current = _stationIntents.value.toMutableMap()
+                val drivers = current[stationId]?.toMutableSet() ?: mutableSetOf()
+                if (body.hasIntent) {
+                    // Remove driver from all other stations
+                    for ((key, set) in current) {
+                        if (key != stationId && set.contains(driverId)) {
+                            val updatedSet = set.toMutableSet()
+                            updatedSet.remove(driverId)
+                            current[key] = updatedSet
+                        }
+                    }
+                    drivers.add(driverId)
+                } else {
+                    drivers.remove(driverId)
+                }
+                current[stationId] = drivers
+                _stationIntents.value = current
+                return true
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ApiChargingRepository", "toggleIntent API error", e)
+        }
+        // Fallback to local toggle if API fails or offline
+        val current = _stationIntents.value.toMutableMap()
+        val drivers = current[stationId]?.toMutableSet() ?: mutableSetOf()
+        if (drivers.contains(driverId)) {
+            drivers.remove(driverId)
+        } else {
+            // Remove driver from all other stations
+            for ((key, set) in current) {
+                if (key != stationId && set.contains(driverId)) {
+                    val updatedSet = set.toMutableSet()
+                    updatedSet.remove(driverId)
+                    current[key] = updatedSet
+                }
+            }
+            drivers.add(driverId)
+        }
+        current[stationId] = drivers
+        _stationIntents.value = current
+        return true
+    }
+
     override fun getChargingStations(): List<ChargingStation> {
         return _stations.value
     }
@@ -36,7 +93,7 @@ class ApiChargingRepository : ChargingRepository {
         return _stations.value.find { it.id == id }
     }
 
-    override fun addChargingStation(station: ChargingStation) {
+    fun addChargingStation(station: ChargingStation) {
         val current = _stations.value.toMutableList()
         current.add(station)
         _stations.value = current
@@ -46,7 +103,7 @@ class ApiChargingRepository : ChargingRepository {
         hostId: String,
         stationName: String,
         address: String,
-        pricePerHour: Double,
+        pricePerKwh: Double,
         isAvailable: Boolean,
         chargerType: String,
         powerKw: Double,
@@ -61,7 +118,7 @@ class ApiChargingRepository : ChargingRepository {
                 request = AddStationRequest(
                     stationName = stationName,
                     address = address,
-                    pricePerHour = pricePerHour,
+                    pricePerKwh = pricePerKwh,
                     isAvailable = isAvailable,
                     chargerType = chargerType,
                     powerKw = powerKw,
@@ -77,7 +134,7 @@ class ApiChargingRepository : ChargingRepository {
                     hostId = apiStation.hostId,
                     stationName = apiStation.stationName,
                     address = apiStation.address,
-                    pricePerHour = apiStation.pricePerHour,
+                    pricePerKwh = apiStation.pricePerKwh ?: apiStation.pricePerHour ?: pricePerKwh,
                     isAvailable = apiStation.isAvailable,
                     chargerType = apiStation.chargerType ?: chargerType,
                     powerKw = apiStation.powerKw ?: powerKw,
@@ -90,20 +147,20 @@ class ApiChargingRepository : ChargingRepository {
                 station
             } else {
                 android.util.Log.e("ApiChargingRepository", "Register station failed on server: ${response.code()} - falling back locally")
-                val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerHour, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl)
+                val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerKwh, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl)
                 addChargingStation(fallback)
                 fallback
             }
         } catch (e: Exception) {
             android.util.Log.e("ApiChargingRepository", "Register station network error - falling back locally", e)
-            val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerHour, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl)
+            val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerKwh, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl)
             addChargingStation(fallback)
             fallback
         }
     }
 
-    override suspend fun updatePricePerHour(stationId: String, newPrice: Double): Boolean {
-        android.util.Log.d("ApiChargingRepository", "updatePricePerHour called: stationId=$stationId, newPrice=$newPrice")
+    override suspend fun updatePricePerKwh(stationId: String, newPrice: Double): Boolean {
+        android.util.Log.d("ApiChargingRepository", "updatePricePerKwh called: stationId=$stationId, newPrice=$newPrice")
         return try {
             val response = NetworkClient.apiService.updateStationDetails(
                 token = "Bearer $authToken",
@@ -114,7 +171,7 @@ class ApiChargingRepository : ChargingRepository {
                 val current = _stations.value.toMutableList()
                 val index = current.indexOfFirst { it.id == stationId }
                 if (index != -1) {
-                    current[index] = current[index].copy(pricePerHour = newPrice)
+                    current[index] = current[index].copy(pricePerKwh = newPrice)
                     _stations.value = current
                 }
                 android.util.Log.d("ApiChargingRepository", "Successfully updated price for station $stationId on server")
@@ -129,11 +186,28 @@ class ApiChargingRepository : ChargingRepository {
         }
     }
 
+    override suspend fun topUpWallet(driverId: String, amount: Double): Double? {
+        return try {
+            val response = NetworkClient.apiService.topUpWallet(
+                token = "Bearer $authToken",
+                request = TopUpRequest(userId = driverId, amount = amount)
+            )
+            if (response.isSuccessful && response.body() != null) {
+                response.body()!!.walletBalance
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ApiChargingRepository", "topUpWallet network exception", e)
+            null
+        }
+    }
+
     override suspend fun updateStationDetails(
         stationId: String,
         name: String,
         address: String,
-        pricePerHour: Double,
+        pricePerKwh: Double,
         chargerType: String,
         powerKw: Double,
         imageUrl: String?,
@@ -146,7 +220,7 @@ class ApiChargingRepository : ChargingRepository {
                 token = "Bearer $authToken",
                 stationId = stationId,
                 request = UpdatePriceRequest(
-                    pricePerHour = pricePerHour,
+                    pricePerKwh = pricePerKwh,
                     stationName = name,
                     address = address,
                     chargerType = chargerType,
@@ -163,7 +237,7 @@ class ApiChargingRepository : ChargingRepository {
                     current[index] = current[index].copy(
                         stationName = name,
                         address = address,
-                        pricePerHour = pricePerHour,
+                        pricePerKwh = pricePerKwh,
                         chargerType = chargerType,
                         powerKw = powerKw,
                         imageUrl = imageUrl,
@@ -210,14 +284,14 @@ class ApiChargingRepository : ChargingRepository {
     override suspend fun createChargingBooking(
         driverId: String,
         stationId: String,
-        selectedHours: Double,
-        pricePerHour: Double
+        selectedKwh: Double,
+        pricePerKwh: Double
     ): ChargingBooking {
         android.util.Log.d("ApiChargingRepository", "createChargingBooking called for station: $stationId")
         return try {
             val response = NetworkClient.apiService.createBooking(
                 token = "Bearer $authToken",
-                request = CreateBookingRequest(stationId, selectedHours, pricePerHour)
+                request = CreateBookingRequest(stationId, selectedKwh, pricePerKwh)
             )
             if (response.isSuccessful && response.body() != null) {
                 val apiBooking = response.body()!!
@@ -225,8 +299,8 @@ class ApiChargingRepository : ChargingRepository {
                     id = apiBooking.id,
                     driverId = apiBooking.driverId,
                     stationId = apiBooking.stationId,
-                    selectedHours = apiBooking.selectedHours,
-                    pricePerHour = apiBooking.pricePerHour,
+                    selectedKwh = apiBooking.selectedKwh ?: apiBooking.selectedHours ?: 2.0,
+                    pricePerKwh = apiBooking.pricePerKwh ?: apiBooking.pricePerHour ?: 3.0,
                     totalAmount = apiBooking.totalAmount,
                     bookingStatus = apiBooking.bookingStatus,
                     createdAt = apiBooking.createdAt
@@ -252,12 +326,12 @@ class ApiChargingRepository : ChargingRepository {
         }
     }
 
-    override suspend fun createHoldBooking(stationId: String): Boolean {
-        android.util.Log.d("ApiChargingRepository", "createHoldBooking called for station: $stationId")
+    override suspend fun createHoldBooking(stationId: String, driverId: String, kwh: Double): Boolean {
+        android.util.Log.d("ApiChargingRepository", "createHoldBooking called for station: $stationId, driver: $driverId, kwh: $kwh")
         return try {
             val response = NetworkClient.apiService.createHoldBooking(
                 token = "Bearer $authToken",
-                request = CreateHoldRequest(stationId)
+                request = CreateHoldRequest(stationId, kwh)
             )
             if (response.isSuccessful && response.body() != null) {
                 val apiBooking = response.body()!!
@@ -265,8 +339,8 @@ class ApiChargingRepository : ChargingRepository {
                     id = apiBooking.id,
                     driverId = apiBooking.driverId,
                     stationId = apiBooking.stationId,
-                    selectedHours = apiBooking.selectedHours,
-                    pricePerHour = apiBooking.pricePerHour,
+                    selectedKwh = apiBooking.selectedKwh ?: apiBooking.selectedHours ?: kwh,
+                    pricePerKwh = apiBooking.pricePerKwh ?: apiBooking.pricePerHour ?: 3.0,
                     totalAmount = apiBooking.totalAmount,
                     bookingStatus = apiBooking.bookingStatus,
                     createdAt = apiBooking.createdAt
@@ -314,14 +388,34 @@ class ApiChargingRepository : ChargingRepository {
         }
     }
 
+    override suspend fun updateBookingDetails(
+        bookingId: String,
+        selectedKwh: Double,
+        totalAmount: Double,
+        newStatus: String
+    ): Boolean {
+        val current = _bookings.value.toMutableList()
+        val index = current.indexOfFirst { it.id == bookingId }
+        if (index != -1) {
+            current[index] = current[index].copy(
+                selectedKwh = selectedKwh,
+                totalAmount = totalAmount,
+                bookingStatus = newStatus
+            )
+            _bookings.value = current
+        }
+        return updateBookingStatus(bookingId, newStatus)
+    }
+
     override fun clearAllData() {
         android.util.Log.d("ApiChargingRepository", "clearAllData - clearing caches and session token")
         _stations.value = emptyList()
         _bookings.value = emptyList()
+        _stationIntents.value = emptyMap()
         authToken = ""
     }
 
-    override suspend fun validateQRCode(stationId: String): com.example.data.network.QrValidationResponse? {
+    override suspend fun validateQRCode(stationId: String, driverId: String): com.example.data.network.QrValidationResponse? {
         return try {
             val response = NetworkClient.apiService.validateQRCode("Bearer $authToken", stationId)
             if (response.isSuccessful && response.body() != null) {
@@ -334,6 +428,13 @@ class ApiChargingRepository : ChargingRepository {
             android.util.Log.e("ApiChargingRepository", "QR validation network exception", e)
             null
         }
+    }
+
+    override fun setStationAvailability(stationId: String, isAvailable: Boolean) {
+        val currentList = _stations.value.map {
+            if (it.id == stationId) it.copy(isAvailable = isAvailable) else it
+        }
+        _stations.value = currentList
     }
 
     override suspend fun seedServerData(isHost: Boolean) {
@@ -353,7 +454,7 @@ class ApiChargingRepository : ChargingRepository {
                         hostId = it.hostId,
                         stationName = it.stationName,
                         address = it.address,
-                        pricePerHour = it.pricePerHour,
+                        pricePerKwh = it.pricePerKwh ?: it.pricePerHour ?: 3.0,
                         isAvailable = it.isAvailable,
                         chargerType = it.chargerType ?: "Type 2",
                         powerKw = it.powerKw ?: 11.0,
@@ -375,8 +476,8 @@ class ApiChargingRepository : ChargingRepository {
                         id = it.id,
                         driverId = it.driverId,
                         stationId = it.stationId,
-                        selectedHours = it.selectedHours,
-                        pricePerHour = it.pricePerHour,
+                        selectedKwh = it.selectedKwh ?: it.selectedHours ?: 2.0,
+                        pricePerKwh = it.pricePerKwh ?: it.pricePerHour ?: 3.0,
                         totalAmount = it.totalAmount,
                         bookingStatus = it.bookingStatus,
                         createdAt = it.createdAt
@@ -385,6 +486,16 @@ class ApiChargingRepository : ChargingRepository {
                 android.util.Log.d("ApiChargingRepository", "Fetched ${apiBookings.size} bookings successfully from live server")
             } else {
                 android.util.Log.e("ApiChargingRepository", "Fetch bookings failed on live server: ${bookingsResponse.code()}")
+            }
+
+            try {
+                val intentsResponse = NetworkClient.apiService.getStationIntents("Bearer $authToken")
+                if (intentsResponse.isSuccessful && intentsResponse.body() != null) {
+                    _stationIntents.value = intentsResponse.body()!!.mapValues { it.value.toSet() }
+                    android.util.Log.d("ApiChargingRepository", "Fetched station intents successfully from live server")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ApiChargingRepository", "Fetch station intents failed from live server", e)
             }
         } catch (e: Exception) {
             android.util.Log.e("ApiChargingRepository", "seedServerData network exception", e)

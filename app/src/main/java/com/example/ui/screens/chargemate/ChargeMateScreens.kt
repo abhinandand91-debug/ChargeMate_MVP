@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -57,15 +61,57 @@ fun getCurrencySymbol(): String {
     return "₹"
 }
 
+private fun isBookingHoldActive(booking: ChargingBooking): Boolean {
+    if (booking.bookingStatus == "APPROVED" || booking.bookingStatus == "COMPLETED") return true
+    if (booking.bookingStatus == "HOLD" || booking.bookingStatus == "PENDING") {
+        val createdAtStr = booking.createdAt ?: return false
+        return try {
+            val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            val createdDate = format.parse(createdAtStr) ?: return false
+            val estimatedHours = booking.selectedKwh / 11.0
+            val holdDuration = (estimatedHours * 60 * 60 * 1000L).toLong()
+            val elapsed = System.currentTimeMillis() - createdDate.time
+            elapsed < holdDuration
+        } catch (e: Exception) {
+            false
+        }
+    }
+    return false
+}
+
 private fun getRemainingOccupiedTimeText(booking: ChargingBooking?): String {
     if (booking == null) return "Occupied"
-    val createdAtStr = booking.createdAt ?: return "Occupied (${booking.selectedHours} hrs)"
+    val createdAtStr = booking.createdAt ?: return "Occupied"
+    
+    if (booking.bookingStatus == "HOLD" || booking.bookingStatus == "PENDING") {
+        return try {
+            val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            val createdDate = format.parse(createdAtStr) ?: return "Blocked"
+            val holdDuration = 10 * 60 * 1000L
+            val elapsed = System.currentTimeMillis() - createdDate.time
+            val remainingMillis = holdDuration - elapsed
+            if (remainingMillis <= 0) {
+                "Hold Expired"
+            } else {
+                val remainingMinutes = remainingMillis / (60 * 1000)
+                "Blocked ($remainingMinutes m left)"
+            }
+        } catch (e: Exception) {
+            "Blocked"
+        }
+    }
+    
     return try {
         val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }
-        val createdDate = format.parse(createdAtStr) ?: return "Occupied (${booking.selectedHours} hrs)"
-        val totalMillis = (booking.selectedHours * 60 * 60 * 1000).toLong()
+        val createdDate = format.parse(createdAtStr) ?: return "Occupied (${booking.selectedKwh} kWh)"
+        val estimatedHours = booking.selectedKwh / 11.0
+        val totalMillis = (estimatedHours * 60 * 60 * 1000).toLong()
         val endDateMillis = createdDate.time + totalMillis
         val remainingMillis = endDateMillis - System.currentTimeMillis()
         
@@ -82,7 +128,93 @@ private fun getRemainingOccupiedTimeText(booking: ChargingBooking?): String {
             }
         }
     } catch (e: Exception) {
-        "Occupied (${booking.selectedHours} hrs)"
+        "Occupied (${booking.selectedKwh} kWh)"
+    }
+}
+
+@Composable
+fun FloatingThumbsUpAnimation(
+    visible: Boolean,
+    count: Int,
+    onAnimationEnd: () -> Unit
+) {
+    var animTrigger by remember { mutableStateOf(false) }
+    
+    LaunchedEffect(visible) {
+        if (visible) {
+            animTrigger = true
+        } else {
+            animTrigger = false
+        }
+    }
+
+    val alpha by animateFloatAsState(
+        targetValue = if (animTrigger) 0f else 1f,
+        animationSpec = tween(durationMillis = 1500, easing = LinearEasing),
+        finishedListener = {
+            if (it == 0f) {
+                onAnimationEnd()
+            }
+        },
+        label = "alpha"
+    )
+
+    val scale by animateFloatAsState(
+        targetValue = if (animTrigger) 2.2f else 0.5f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "scale"
+    )
+
+    val offsetY by animateFloatAsState(
+        targetValue = if (animTrigger) (-120f) else 0f,
+        animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+        label = "offsetY"
+    )
+
+    if (visible && alpha > 0.02f) {
+        Box(
+            modifier = Modifier
+                .offset(y = offsetY.dp)
+                .scale(scale)
+                .alpha(alpha)
+                .background(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .border(
+                    width = 1.5.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "👍",
+                    style = MaterialTheme.typography.headlineMedium
+                )
+                Column(horizontalAlignment = Alignment.Start) {
+                    Text(
+                        text = "Intent Shown!",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Black,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "$count expressed interest",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -188,12 +320,57 @@ fun LoginScreen(
                 )
 
                 Text(
-                    text = "Find, Book & Charge EV Anywhere",
+                    text = "Community Socket & BYOC Charging Network",
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
                 )
+            }
+
+            // Community Socket-Sharing Spotlight Banner
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                ),
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), shape = CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Power,
+                            contentDescription = "Socket Connection",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Socket-Only & BYOC Focused",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Hosts don't need dedicated EV chargers! Anyone can list standard power sockets or wall outlets. Drivers carry portable cables (BYOC) to plug in and charge easily.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified
+                        )
+                    }
+                }
             }
 
             // Segmented Role Selector Card with highly responsive visual highlight
@@ -521,14 +698,23 @@ fun DriverHomeScreen(
 ) {
     val stations by viewModel.stations.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
+    val currentDriverId by viewModel.driverId.collectAsState()
+    val stationIntents by viewModel.stationIntents.collectAsState()
+    var expandedStationId by remember { mutableStateOf<String?>(null) }
     var searchTxt by remember { mutableStateOf("") }
+    var selectedTab by remember { mutableStateOf(0) } // 0 = Browse Nearby, 1 = My Intents
 
-    val filtered = remember(stations, searchTxt) {
-        if (searchTxt.isEmpty()) stations else {
+    val filtered = remember(stations, searchTxt, selectedTab, stationIntents, currentDriverId) {
+        val baseList = if (searchTxt.isEmpty()) stations else {
             stations.filter {
                 it.stationName.contains(searchTxt, ignoreCase = true) ||
                         it.address.contains(searchTxt, ignoreCase = true)
             }
+        }
+        if (selectedTab == 1) {
+            baseList.filter { (stationIntents[it.id] ?: emptySet()).contains(currentDriverId) }
+        } else {
+            baseList
         }
     }
 
@@ -808,8 +994,47 @@ fun DriverHomeScreen(
                 }
             }
 
+            TabRow(
+                selectedTabIndex = selectedTab,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp)),
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                contentColor = MaterialTheme.colorScheme.primary,
+                indicator = { tabPositions ->
+                    if (selectedTab < tabPositions.size) {
+                        TabRowDefaults.PrimaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                            width = tabPositions[selectedTab].width,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { 
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.EvStation, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Browse Sockets", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) 
+                        }
+                    }
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { 
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.ThumbUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("My Intents (${stations.count { (stationIntents[it.id] ?: emptySet()).contains(currentDriverId) }})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) 
+                        }
+                    }
+                )
+            }
+
             Text(
-                text = "Nearby Charging Stations",
+                text = if (selectedTab == 0) "Nearby Charging Stations" else "My Sockets with Intent Expressed",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -846,130 +1071,311 @@ fun DriverHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(filtered) { station ->
-                        val occupiedBooking = bookings.find { it.stationId == station.id && it.bookingStatus == "APPROVED" }
-                        val isAvailable = occupiedBooking == null
-
-                        Card(
-                            onClick = { onSelectStation(station.id) },
-                            enabled = isAvailable,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("station_card_${station.id}"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isAvailable) MaterialTheme.colorScheme.surface 
-                                                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                            ),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isAvailable) MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
+                        val occupiedBooking = bookings.find { b ->
+                            b.stationId == station.id && (
+                                b.bookingStatus == "APPROVED" ||
+                                b.bookingStatus == "PENDING"
                             )
+                        }
+                        val isAvailable = occupiedBooking == null
+                        val isExpanded = expandedStationId == station.id
+
+                        var showThumbsUp by remember { mutableStateOf(false) }
+                        val intentsForThisStation = stationIntents[station.id] ?: emptySet()
+                        val hasMyIntent = intentsForThisStation.contains(currentDriverId)
+                        val intentCount = intentsForThisStation.size
+
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
+                            Card(
+                                onClick = { expandedStationId = if (isExpanded) null else station.id },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp)
-                                    .then(if (!isAvailable) Modifier.alpha(0.6f) else Modifier),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .testTag("station_card_${station.id}"),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isExpanded) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
+                                                     else MaterialTheme.colorScheme.surface
+                                ),
+                                border = BorderStroke(
+                                    1.5.dp,
+                                    if (isExpanded) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                )
                             ) {
-                                // Charger Photo Thumbnail
-                                Box(
-                                    modifier = Modifier
-                                        .size(80.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (!station.imageUrl.isNullOrEmpty()) {
-                                        coil.compose.AsyncImage(
-                                            model = station.imageUrl,
-                                            contentDescription = "Station Photo",
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.EvStation,
-                                            contentDescription = "EV Station Icon",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(36.dp)
-                                        )
-                                    }
-                                }
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.Top
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = station.stationName,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = station.address,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                        // Charger Photo Thumbnail
+                                        Box(
+                                            modifier = Modifier
+                                                .size(80.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (!station.imageUrl.isNullOrEmpty()) {
+                                                coil.compose.AsyncImage(
+                                                    model = station.imageUrl,
+                                                    contentDescription = "Station Photo",
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.EvStation,
+                                                    contentDescription = "EV Station Icon",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(36.dp)
+                                                )
+                                            }
                                         }
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Surface(
-                                            color = if (isAvailable) successContainerColors() else MaterialTheme.colorScheme.errorContainer,
-                                            contentColor = if (isAvailable) successContentColors() else MaterialTheme.colorScheme.onErrorContainer,
-                                            shape = RoundedCornerShape(8.dp)
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = station.stationName,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = station.address,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Surface(
+                                                    color = if (isAvailable) successContainerColors() 
+                                                            else MaterialTheme.colorScheme.errorContainer,
+                                                    contentColor = if (isAvailable) successContentColors() 
+                                                            else MaterialTheme.colorScheme.onErrorContainer,
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (isAvailable) {
+                                                            "Available"
+                                                        } else {
+                                                            getRemainingOccupiedTimeText(occupiedBooking)
+                                                        },
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Bolt,
+                                                        contentDescription = "charging connector",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text(
+                                                        text = "${station.chargerType} • ${station.powerKw} kW",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = "${getCurrencySymbol()}${String.format("%.2f", station.pricePerKwh)}/kWh",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (isExpanded) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                        )
+
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
                                             Text(
-                                                text = if (isAvailable) "Available" else getRemainingOccupiedTimeText(occupiedBooking),
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Bolt,
-                                                contentDescription = "charging connector",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = "${station.chargerType} • ${station.powerKw} kW",
-                                                style = MaterialTheme.typography.bodySmall,
+                                                text = "Location Detail: ${station.address}",
+                                                style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
-                                        }
 
-                                        Text(
-                                            text = "${getCurrencySymbol()}${String.format("%.2f", station.pricePerHour)}/hr",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Groups,
+                                                            contentDescription = "Intent Count",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                        Text(
+                                                            text = if (intentCount == 1) "1 driver intends to charge" else "$intentCount drivers intend to charge",
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                }
+
+                                                Spacer(modifier = Modifier.height(4.dp))
+
+                                                val intentsForThisStation = stationIntents[station.id] ?: emptySet()
+
+                                                // Unified "Show Intent" CTA button
+                                                Button(
+                                                    onClick = {
+                                                        val intentsBefore = stationIntents[station.id] ?: emptySet()
+                                                        val alreadyHas = intentsBefore.contains(currentDriverId)
+                                                        viewModel.toggleIntent(station.id)
+                                                        if (!alreadyHas) {
+                                                            showThumbsUp = true
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(48.dp)
+                                                        .testTag("list_intent_button_${station.id}"),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = if (hasMyIntent) MaterialTheme.colorScheme.secondaryContainer 
+                                                                         else MaterialTheme.colorScheme.primary,
+                                                        contentColor = if (hasMyIntent) MaterialTheme.colorScheme.onSecondaryContainer 
+                                                                       else MaterialTheme.colorScheme.onPrimary
+                                                    )
+                                                ) {
+                                                    val btnIcon = if (hasMyIntent) Icons.Default.CheckCircle else Icons.Default.Bolt
+                                                    val btnText = if (hasMyIntent) "Intent Shown ($intentCount)" else "Show Intent to Charge ($intentCount)"
+                                                    Icon(btnIcon, contentDescription = btnText, modifier = Modifier.size(18.dp))
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(btnText, fontWeight = FontWeight.Bold)
+                                                }
+
+                                                Spacer(modifier = Modifier.height(8.dp))
+
+                                                // Active Intent Queue Card displaying drivers in queue
+                                                Card(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    colors = CardDefaults.cardColors(
+                                                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
+                                                    ),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Active Intent Queue (${intentsForThisStation.size})",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                        if (intentsForThisStation.isEmpty()) {
+                                                            Text(
+                                                                text = "No drivers have expressed intent yet. Be the first!",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        } else {
+                                                            Column(
+                                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                            ) {
+                                                                intentsForThisStation.forEachIndexed { index, driver ->
+                                                                    val isMe = driver == currentDriverId
+                                                                    Row(
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                        modifier = Modifier.fillMaxWidth()
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = if (isMe) Icons.Default.Person else Icons.Default.AccountCircle,
+                                                                            contentDescription = null,
+                                                                            tint = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                            modifier = Modifier.size(16.dp)
+                                                                        )
+                                                                        Text(
+                                                                            text = if (isMe) "Driver: $driver (You)" else "Driver: $driver",
+                                                                            style = MaterialTheme.typography.bodySmall,
+                                                                            fontWeight = if (isMe) FontWeight.Bold else FontWeight.Normal,
+                                                                            color = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                                        )
+                                                                        Spacer(modifier = Modifier.weight(1f))
+                                                                        androidx.compose.material3.Badge(
+                                                                            containerColor = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                                                                        ) {
+                                                                            Text(
+                                                                                text = "#${index + 1}",
+                                                                                color = if (isMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                                                style = MaterialTheme.typography.labelSmall
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
+
+                            FloatingThumbsUpAnimation(
+                                visible = showThumbsUp,
+                                count = intentCount,
+                                onAnimationEnd = { showThumbsUp = false }
+                            )
                         }
                     }
                 }
@@ -1220,11 +1626,22 @@ fun QRScannerPlaceholderScreen(
                                         .clickable(enabled = !isValidating) {
                                             isValidating = true
                                             coroutineScope.launch {
-                                                val response = viewModel.activeRepository.validateQRCode(station.id)
+                                                val currentDriverId = viewModel.driverId.value
+                                                val myActiveHold = viewModel.bookings.value.find { b ->
+                                                    b.stationId == station.id && b.driverId == currentDriverId && b.bookingStatus == "HOLD"
+                                                }
+                                                val anyOtherHold = viewModel.bookings.value.find { b ->
+                                                    b.stationId != station.id && b.driverId == currentDriverId && b.bookingStatus == "HOLD"
+                                                }
+                                                val response = viewModel.activeRepository.validateQRCode(station.id, viewModel.driverId.value)
                                                 isValidating = false
-                                                if (response == null) {
+                                                if (anyOtherHold != null) {
+                                                    val otherStation = viewModel.repository.getStationById(anyOtherHold.stationId)
+                                                    val otherName = otherStation?.stationName ?: "another station"
+                                                    validationErrorMessage = "You currently have an active 15-minute reservation hold on \"$otherName\". Please scan that station's QR code, or cancel its hold before scanning a different station."
+                                                } else if (response == null) {
                                                     validationErrorMessage = "Unregistered QR Code: The scanned QR code does not match any registered ChargeMate IoT connectors."
-                                                } else if (!response.isAvailable) {
+                                                } else if (!response.isAvailable && myActiveHold == null) {
                                                     busyStationWarningName = response.stationName
                                                 } else {
                                                     onStationScanned(station.id)
@@ -1302,13 +1719,18 @@ fun ChargingTimeSelectionScreen(
     onBack: () -> Unit
 ) {
     val station = remember(stationId) { viewModel.repository.getStationById(stationId) }
-    var selectedHours by remember { mutableStateOf(1.0) }
-
-    LaunchedEffect(stationId) {
-        viewModel.createHoldBooking(stationId) { success ->
-            android.util.Log.d("ChargingTimeSelectionScreen", "Created HOLD booking: success=$success")
-        }
+    var selectedKwh by remember { mutableStateOf(15.0) }
+    
+    val bookings by viewModel.bookings.collectAsState()
+    val currentDriverId = viewModel.driverId.collectAsState().value
+    val occupiedBooking = bookings.find { b ->
+        b.stationId == stationId && (
+            b.bookingStatus == "APPROVED" ||
+            b.bookingStatus == "PENDING" ||
+            (b.bookingStatus == "HOLD" && isBookingHoldActive(b) && b.driverId != currentDriverId)
+        )
     }
+    val isAvailableToMe = occupiedBooking == null
 
     if (station == null) {
         Column(
@@ -1324,11 +1746,11 @@ fun ChargingTimeSelectionScreen(
 
     val options = remember {
         listOf(
-            Triple("30 minutes", 0.5, "Quick top-up"),
-            Triple("1 hour", 1.0, "Standard charge"),
-            Triple("2 hours", 2.0, "Deep recharge"),
-            Triple("3 hours", 3.0, "High battery fill"),
-            Triple("4 hours", 4.0, "Full charge")
+            Triple("15 kWh", 15.0, "Quick top-up"),
+            Triple("30 kWh", 30.0, "Standard charge"),
+            Triple("45 kWh", 45.0, "Deep recharge"),
+            Triple("60 kWh", 60.0, "High battery fill"),
+            Triple("75 kWh", 75.0, "Full charge")
         )
     }
 
@@ -1349,7 +1771,7 @@ fun ChargingTimeSelectionScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
                 Text(
-                    text = "Select Charging Hours",
+                    text = "Select Charging Energy",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -1394,19 +1816,19 @@ fun ChargingTimeSelectionScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Station Hourly Rate",
+                            text = "Station Energy Rate",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "${getCurrencySymbol()}${String.format("%.2f", station.pricePerHour)}/hr",
+                            text = "${getCurrencySymbol()}${String.format("%.2f", station.pricePerKwh)}/kWh",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
 
-                    if (!station.isAvailable) {
+                    if (!isAvailableToMe) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Card(
                             colors = CardDefaults.cardColors(
@@ -1450,15 +1872,15 @@ fun ChargingTimeSelectionScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Choose Charging Duration",
+                    text = "Choose Charging Energy",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp)
                 )
 
-                options.forEach { (label, valHrs, desc) ->
-                    val isSelected = selectedHours == valHrs
+                options.forEach { (label, valKwh, desc) ->
+                    val isSelected = selectedKwh == valKwh
                     val cardBg = if (isSelected) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
@@ -1473,8 +1895,8 @@ fun ChargingTimeSelectionScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selectedHours = valHrs }
-                            .testTag("time_option_${valHrs.toString().replace('.', '_')}"),
+                            .clickable { selectedKwh = valKwh }
+                            .testTag("time_option_${valKwh.toString().replace('.', '_')}"),
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = cardBg
@@ -1494,7 +1916,7 @@ fun ChargingTimeSelectionScreen(
                             ) {
                                 RadioButton(
                                     selected = isSelected,
-                                    onClick = { selectedHours = valHrs }
+                                    onClick = { selectedKwh = valKwh }
                                 )
                                 Column {
                                     Text(
@@ -1515,19 +1937,19 @@ fun ChargingTimeSelectionScreen(
                 }
             }
 
-            var customHoursInput by remember(selectedHours) { mutableStateOf(selectedHours.toString()) }
+            var customKwhInput by remember(selectedKwh) { mutableStateOf(selectedKwh.toString()) }
 
             OutlinedTextField(
-                value = customHoursInput,
+                value = customKwhInput,
                 onValueChange = { newVal ->
-                    customHoursInput = newVal
+                    customKwhInput = newVal
                     val parsed = newVal.toDoubleOrNull()
                     if (parsed != null && parsed > 0.0) {
-                        selectedHours = parsed
+                        selectedKwh = parsed
                     }
                 },
-                label = { Text("Display or customize hours") },
-                placeholder = { Text("e.g. 1.5") },
+                label = { Text("Display or customize energy") },
+                placeholder = { Text("e.g. 25.5") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier
@@ -1537,12 +1959,12 @@ fun ChargingTimeSelectionScreen(
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.AccessTime,
-                        contentDescription = "Time icon"
+                        contentDescription = "Energy icon"
                     )
                 },
                 trailingIcon = {
                     Text(
-                        text = "Hours",
+                        text = "kWh",
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(end = 12.dp),
                         color = MaterialTheme.colorScheme.primary
@@ -1572,13 +1994,13 @@ fun ChargingTimeSelectionScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "$selectedHours hrs × ${getCurrencySymbol()}${String.format("%.2f", station.pricePerHour)}/hr",
+                            text = "$selectedKwh kWh × ${getCurrencySymbol()}${String.format("%.2f", station.pricePerKwh)}/kWh",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Text(
-                        text = "${getCurrencySymbol()}${String.format("%.2f", selectedHours * station.pricePerHour)}",
+                        text = "${getCurrencySymbol()}${String.format("%.2f", selectedKwh * station.pricePerKwh)}",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.primary,
@@ -1588,21 +2010,21 @@ fun ChargingTimeSelectionScreen(
 
                 Button(
                     onClick = {
-                        viewModel.selectHours(selectedHours)
-                        onNavigateToPreview(stationId, selectedHours)
+                        viewModel.selectKwh(selectedKwh)
+                        onNavigateToPreview(stationId, selectedKwh)
                     },
-                    enabled = station.isAvailable,
+                    enabled = isAvailableToMe,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
                         .testTag("continue_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (station.isAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                        containerColor = if (isAvailableToMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
                     )
                 ) {
-                    val btnText = if (station.isAvailable) "Continue" else "Station already in use"
-                    val btnIcon = if (station.isAvailable) Icons.Default.ArrowForward else Icons.Default.Lock
+                    val btnText = if (isAvailableToMe) "Continue" else "Station already in use"
+                    val btnIcon = if (isAvailableToMe) Icons.Default.ArrowForward else Icons.Default.Lock
                     Text(btnText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(btnIcon, contentDescription = "Next")
@@ -1619,12 +2041,14 @@ fun ChargingTimeSelectionScreen(
 fun ChargingAmountPreviewScreen(
     viewModel: ChargeMateViewModel,
     stationId: String,
-    hours: Double,
+    hours: Double, // Treat as kWh internally for compatibility with navigation signature
     onNavigateToSummary: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val station = remember(stationId) { viewModel.repository.getStationById(stationId) }
     val bookingError by viewModel.bookingError.collectAsState()
+    val bookings by viewModel.bookings.collectAsState()
+    val currentDriverId = viewModel.driverId.collectAsState().value
 
     if (bookingError != null) {
         AlertDialog(
@@ -1651,7 +2075,7 @@ fun ChargingAmountPreviewScreen(
         return
     }
 
-    val totalCost = hours * station.pricePerHour
+    val totalCost = hours * station.pricePerKwh
 
     Scaffold(
         topBar = {
@@ -1726,16 +2150,16 @@ fun ChargingAmountPreviewScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Rate per Hour", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${getCurrencySymbol()}${String.format("%.2f", station.pricePerHour)}/hr", fontWeight = FontWeight.Bold)
+                            Text("Rate per kWh", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${getCurrencySymbol()}${String.format("%.2f", station.pricePerKwh)}/kWh", fontWeight = FontWeight.Bold)
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Total Duration", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("$hours hr${if (hours > 1) "s" else ""}", fontWeight = FontWeight.Bold)
+                            Text("Total Energy", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("$hours kWh", fontWeight = FontWeight.Bold)
                         }
 
                         HorizontalDivider()
@@ -1796,23 +2220,24 @@ fun ChargingAmountPreviewScreen(
             var showConfirmationDialog by remember { mutableStateOf(false) }
 
             if (showConfirmationDialog) {
+                val dialogTitle = "Confirm Booking Details"
+                val dialogText = "This will deduct ${getCurrencySymbol()}${String.format("%.2f", totalCost)} from your wallet balance to pay for $hours kWh of charging at ${station.stationName}. The booking will be requested immediately."
+                val confirmBtnText = "Pay & Confirm"
+
                 AlertDialog(
                     onDismissRequest = { showConfirmationDialog = false },
-                    title = { Text("Confirm Charging Reservation", fontWeight = FontWeight.Bold) },
-                    text = {
-                        Text("You are reserving ${station.stationName} for $hours hour(s). The total amount of ${getCurrencySymbol()}${String.format("%.2f", totalCost)} will be reserved from your driver wallet balance.")
-                    },
+                    title = { Text(dialogTitle, fontWeight = FontWeight.Bold) },
+                    text = { Text(dialogText) },
                     confirmButton = {
                         Button(
                             onClick = {
                                 showConfirmationDialog = false
                                 viewModel.createBooking(
                                     stationId = stationId,
-                                    driverId = viewModel.driverId.value,
-                                    hours = hours,
-                                    price = station.pricePerHour,
+                                    driverId = currentDriverId,
+                                    kwh = hours,
+                                    price = station.pricePerKwh,
                                     onResult = { booking ->
-                                        viewModel.approveBooking(booking.id)
                                         onNavigateToSummary(booking.id)
                                     }
                                 )
@@ -1821,7 +2246,7 @@ fun ChargingAmountPreviewScreen(
                                 containerColor = MaterialTheme.colorScheme.primary
                             )
                         ) {
-                            Text("Confirm")
+                            Text(confirmBtnText)
                         }
                     },
                     dismissButton = {
@@ -1846,7 +2271,7 @@ fun ChargingAmountPreviewScreen(
                 )
             ) {
                 Text(
-                    text = "Authorize & Confirm Charging Session",
+                    text = "Confirm & Request Booking",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
                 )
@@ -1862,7 +2287,8 @@ fun ChargingAmountPreviewScreen(
 fun ChargingSummaryScreen(
     viewModel: ChargeMateViewModel,
     bookingId: String,
-    onNavigateBackToHome: () -> Unit
+    onNavigateBackToHome: () -> Unit,
+    onNavigateToScanner: () -> Unit = {}
 ) {
     val bookings by viewModel.bookings.collectAsState()
     val booking = remember(bookings, bookingId) { bookings.find { it.id == bookingId } }
@@ -1886,7 +2312,7 @@ fun ChargingSummaryScreen(
     var currentSimulationStep by remember { mutableFloatStateOf(0.002f) } // Default to realistic slower charging
 
     val chargerPower = station?.powerKw ?: 11.0
-    val totalKwhExpected = booking.selectedHours * chargerPower
+    val totalKwhExpected = booking.selectedKwh
 
     LaunchedEffect(isSimulating, currentSimulationStep) {
         if (isSimulating) {
@@ -1940,7 +2366,8 @@ fun ChargingSummaryScreen(
             ) {
                 if (isSimulating) {
                     // LIVE CHARGING PROGRESS PANEL
-                    val totalSeconds = (booking.selectedHours * 3600).toInt()
+                    val estimatedHours = booking.selectedKwh / chargerPower
+                    val totalSeconds = (estimatedHours * 3600).toInt()
                     val remainingSeconds = ((1f - simulationProgress) * totalSeconds).toInt()
                     val elapsedSeconds = (simulationProgress * totalSeconds).toInt()
 
@@ -2099,8 +2526,8 @@ fun ChargingSummaryScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Total Simulated Duration", style = MaterialTheme.typography.bodyMedium)
-                                Text("${booking.selectedHours} Hours", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                Text("Total Simulated Energy", style = MaterialTheme.typography.bodyMedium)
+                                Text("${booking.selectedKwh} kWh", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                             }
 
                             Row(
@@ -2146,11 +2573,13 @@ fun ChargingSummaryScreen(
                         text = when (booking.bookingStatus) {
                             "COMPLETED" -> "Session Completed!"
                             "CANCELLED" -> "Booking Cancelled"
+                            "HOLD" -> "Charger Reserved & Held!"
                             else -> "Booking Confirmed!"
                         },
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (booking.bookingStatus == "CANCELLED") MaterialTheme.colorScheme.error
+                                else if (booking.bookingStatus == "HOLD") MaterialTheme.colorScheme.tertiary
                                 else MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center
                     )
@@ -2159,6 +2588,7 @@ fun ChargingSummaryScreen(
                         text = when (booking.bookingStatus) {
                             "COMPLETED" -> "Your simulated session time has completed. Payment is processed securely!"
                             "CANCELLED" -> "This charging reservation has been cancelled. Any locked funds have been fully returned to your wallet balance."
+                            "HOLD" -> "Your station charger is locked and reserved for you. Please reach the station, plug in your vehicle, and scan the QR code to pay and start charging."
                             else -> "Your charging session has been premium booked. Present receipt details to host as needed."
                         },
                         style = MaterialTheme.typography.bodyMedium,
@@ -2239,12 +2669,12 @@ fun ChargingSummaryScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Selected Charging Time",
+                                    text = "Selected Charging Energy",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "${booking.selectedHours} Hours",
+                                    text = "${booking.selectedKwh} kWh",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.testTag("receipt_charging_time")
@@ -2258,12 +2688,12 @@ fun ChargingSummaryScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Price per Hour",
+                                    text = "Price per kWh",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "${getCurrencySymbol()}${String.format("%.2f", booking.pricePerHour)}/hr",
+                                    text = "${getCurrencySymbol()}${String.format("%.2f", booking.pricePerKwh)}/kWh",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.testTag("receipt_price_per_hour")
@@ -2429,8 +2859,37 @@ fun ChargingSummaryScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Cancellation Button for Active/Pending Bookings
-            if (booking.bookingStatus == "PENDING" || booking.bookingStatus == "APPROVED") {
+            // Scan QR to validate and enter Payment Mode for Hold bookings
+            if (booking.bookingStatus == "HOLD") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = onNavigateToScanner,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("scan_qr_to_pay_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Icon(imageVector = Icons.Default.QrCodeScanner, contentDescription = "Scan")
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Scan Station QR Code",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            // Cancellation Button for Active/Pending/Hold Bookings
+            if (booking.bookingStatus == "PENDING" || booking.bookingStatus == "APPROVED" || booking.bookingStatus == "HOLD") {
                 OutlinedButton(
                     onClick = {
                         viewModel.rejectBooking(booking.id)
@@ -2448,7 +2907,7 @@ fun ChargingSummaryScreen(
                     Icon(imageVector = Icons.Default.Close, contentDescription = "Cancel")
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Cancel Charging Reservation",
+                        text = if (booking.bookingStatus == "HOLD") "Release Charger Hold" else "Cancel Charging Reservation",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.labelLarge
                     )
@@ -2551,6 +3010,50 @@ fun HostHomeScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Community Socket-Sharing Host Guide Banner
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
+                ),
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f), shape = CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "Host Info",
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Standard Power Sockets Welcome!",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "You don't need dedicated EV charging equipment! Feel free to list simple outdoor AC power outlets (3-pin wall plugs, heavy-duty 16A sockets). Drivers bring their own portable charging adapter (BYOC) to plug in.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -2746,7 +3249,7 @@ fun HostHomeScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "${req.selectedHours} Hours | ${req.id}",
+                                        text = "${req.selectedKwh} kWh | ${req.id}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -2859,9 +3362,9 @@ fun AddChargingStationScreen(
     val parsedPrice = pricePerHr.toDoubleOrNull()
     val priceError = if (hasSubmitted) {
         if (parsedPrice == null) {
-            "Price per hour must be a valid decimal number"
+            "Price per kWh must be a valid decimal number"
         } else if (parsedPrice <= 0) {
-            "Price per hour must be greater than 0"
+            "Price per kWh must be greater than 0"
         } else {
             null
         }
@@ -3200,7 +3703,7 @@ fun AddChargingStationScreen(
             OutlinedTextField(
                 value = pricePerHr,
                 onValueChange = { pricePerHr = it },
-                label = { Text("Price per Hour (${getCurrencySymbol()})") },
+                label = { Text("Price per kWh (${getCurrencySymbol()})") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 isError = priceError != null,
                 supportingText = if (priceError != null) {
@@ -3219,8 +3722,8 @@ fun AddChargingStationScreen(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            var selectedConnector by rememberSaveable { mutableStateOf("Type 2") }
-            val connectors = listOf("Type 2", "NACS", "CCS2", "Wall Outlet")
+            var selectedConnector by rememberSaveable { mutableStateOf("Wall Outlet") }
+            val connectors = listOf("Wall Outlet", "Type 2", "NACS", "CCS2")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -3245,6 +3748,51 @@ fun AddChargingStationScreen(
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Dynamic Bring Your Own Charger (BYOC) Requirement Details Card
+            val isSocketBased = selectedConnector == "Wall Outlet" || selectedConnector == "Type 2"
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isSocketBased) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.25f)
+                                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                ),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isSocketBased) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f)
+                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (isSocketBased) Icons.Default.Power else Icons.Default.ElectricBolt,
+                        contentDescription = "Connector Requirement",
+                        tint = if (isSocketBased) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Column {
+                        Text(
+                            text = if (isSocketBased) "Bring Your Own Charger (BYOC) Required" else "Tethered Cable Provided by Host",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isSocketBased) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (isSocketBased) "Perfect for standard power sockets! Drivers must bring their own portable EV charging adapter and plug into your outlet. No special host hardware needed." 
+                                   else "You provide the tethered cable. Drivers just plug your connector directly into their vehicle.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified
                         )
                     }
                 }
@@ -3276,14 +3824,14 @@ fun AddChargingStationScreen(
                     hasSubmitted = true
                     if (name.trim().isNotEmpty() && address.trim().isNotEmpty() && parsedPrice != null && parsedPrice > 0 && parsedPower != null && parsedPower > 0 && selectedLatitude != null && selectedLongitude != null) {
                         viewModel.addStation(
-                            name = name.trim(),
-                            address = address.trim(),
-                            pricePerHour = parsedPrice,
-                            chargerType = selectedConnector,
-                            powerKw = parsedPower,
-                            latitude = selectedLatitude,
-                            longitude = selectedLongitude,
-                            imageUrl = photoUrl.trim(),
+                                name = name.trim(),
+                                address = address.trim(),
+                                pricePerKwh = parsedPrice,
+                                chargerType = selectedConnector,
+                                powerKw = parsedPower,
+                                latitude = selectedLatitude,
+                                longitude = selectedLongitude,
+                                imageUrl = photoUrl.trim(),
                             onResult = {
                                 Toast.makeText(context, "Charging station added successfully!", Toast.LENGTH_LONG).show()
                                 onSubmitSuccess()
@@ -3359,7 +3907,7 @@ fun HostStationListScreen(
         if (s != null) {
             editName = s.stationName
             editAddress = s.address
-            editPrice = String.format("%.2f", s.pricePerHour)
+            editPrice = String.format("%.2f", s.pricePerKwh)
             editConnector = s.chargerType
             editPower = s.powerKw.toString()
             editPhotoUrl = s.imageUrl ?: ""
@@ -3446,7 +3994,7 @@ fun HostStationListScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Text(
-                                                text = "${getCurrencySymbol()}${String.format("%.2f", item.pricePerHour)}/hr",
+                                                text = "${getCurrencySymbol()}${String.format("%.2f", item.pricePerKwh)}/kWh",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.primary
@@ -3695,7 +4243,7 @@ fun HostStationListScreen(
                     OutlinedTextField(
                         value = editPrice,
                         onValueChange = { editPrice = it },
-                        label = { Text("Price per Hour (${getCurrencySymbol()})") },
+                        label = { Text("Price per kWh (${getCurrencySymbol()})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth().testTag("dialog_edit_price"),
                         shape = RoundedCornerShape(10.dp)
@@ -3903,7 +4451,7 @@ fun HostStationListScreen(
                                 stationId = station.id,
                                 name = editName.trim(),
                                 address = editAddress.trim(),
-                                pricePerHour = parsedP,
+                                pricePerKwh = parsedP,
                                 chargerType = editConnector,
                                 powerKw = parsedKw,
                                 imageUrl = editPhotoUrl.trim(),
@@ -3994,6 +4542,471 @@ fun QRCodeCanvas(
                         topLeft = androidx.compose.ui.geometry.Offset(col * moduleSize, row * moduleSize),
                         size = androidx.compose.ui.geometry.Size(moduleSize, moduleSize)
                     )
+                }
+            }
+        }
+    }
+}
+
+// ==========================================
+// DIRECT PLUG & CHARGE PLUG CONTROL DASHBOARD
+// ==========================================
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun StationPlugControlScreen(
+    viewModel: ChargeMateViewModel,
+    stationId: String,
+    onBack: () -> Unit
+) {
+    val station = viewModel.stations.collectAsState().value.find { it.id == stationId }
+    val walletBalance by viewModel.driverWalletBalance.collectAsState()
+    val isCharging by viewModel.isPlugCharging.collectAsState()
+    val liveKwh by viewModel.plugChargingKwhUsage.collectAsState()
+    val liveCost by viewModel.plugChargingCost.collectAsState()
+    val targetKwhLimit by viewModel.plugChargingTargetKwh.collectAsState()
+
+    var customTargetKwh by remember { mutableStateOf(25.0) }
+    var showReceiptDialog by remember { mutableStateOf(false) }
+    var actualFinalKwh by remember { mutableStateOf(0.0) }
+    var actualFinalCost by remember { mutableStateOf(0.0) }
+    var connectionStatus by remember { mutableStateOf("Ready to Plug In") } // "Connecting", "Relay ON", "Charging"
+
+    // Real-time charger simulation when active
+    LaunchedEffect(isCharging) {
+        if (isCharging) {
+            connectionStatus = "Activating Socket..."
+            delay(1200)
+            connectionStatus = "Relay Connected & ON"
+            delay(800)
+            connectionStatus = "Delivering Power..."
+            
+            val priceRate = station?.pricePerKwh ?: 1.5
+            var currentKwh = 0.0
+            while (viewModel.isPlugCharging.value && currentKwh < customTargetKwh) {
+                delay(300) // update tick
+                // Increment based on station power output (faster simulation: 0.15 kWh per tick)
+                currentKwh += 0.15
+                if (currentKwh > customTargetKwh) {
+                    currentKwh = customTargetKwh
+                }
+                val cost = currentKwh * priceRate
+                viewModel.updatePlugChargingUsage(currentKwh, cost)
+            }
+            if (currentKwh >= customTargetKwh && viewModel.isPlugCharging.value) {
+                // Auto stop on target reached
+                actualFinalKwh = currentKwh
+                actualFinalCost = currentKwh * priceRate
+                viewModel.endPlugCharging(actualFinalKwh, actualFinalCost)
+                showReceiptDialog = true
+            }
+        } else {
+            connectionStatus = "Ready to Plug In"
+        }
+    }
+
+    if (showReceiptDialog) {
+        AlertDialog(
+            onDismissRequest = { showReceiptDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Session Completed", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                ) {
+                    Text(
+                        "The IoT power relay has been safely shut off. The plug supply is now inactive.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Station", style = MaterialTheme.typography.labelMedium)
+                                Text(station?.stationName ?: "Unknown Charger", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Consumed Energy", style = MaterialTheme.typography.labelMedium)
+                                Text(String.format("%.2f kWh", actualFinalKwh), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Unit Price", style = MaterialTheme.typography.labelMedium)
+                                Text("${getCurrencySymbol()}${String.format("%.2f", station?.pricePerKwh ?: 1.5)}/kWh", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            }
+                            HorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Total Charged", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text("${getCurrencySymbol()}${String.format("%.2f", actualFinalCost)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                    Text(
+                        "Deducted directly from your wallet balance. Thank you for using ChargeMate!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showReceiptDialog = false
+                        onBack()
+                    },
+                    modifier = Modifier.testTag("receipt_dialog_close")
+                ) {
+                    Text("Back to Map")
+                }
+            }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            androidx.compose.material3.TopAppBar(
+                title = { Text("Plug Control Dashboard", fontWeight = FontWeight.ExtraBold) },
+                navigationIcon = {
+                    IconButton(
+                        onClick = {
+                            if (isCharging) {
+                                // Stop charging first
+                                actualFinalKwh = liveKwh
+                                actualFinalCost = liveCost
+                                viewModel.endPlugCharging(actualFinalKwh, actualFinalCost)
+                                showReceiptDialog = true
+                            } else {
+                                onBack()
+                            }
+                        }
+                    ) {
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Station Details Banner Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(imageVector = Icons.Default.EvStation, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(station?.stationName ?: "NACS High-Output Stand", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(station?.address ?: "Location Address", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.SuggestionChip(
+                                onClick = {},
+                                label = { Text(station?.chargerType ?: "CCS Type 2") }
+                            )
+                            androidx.compose.material3.SuggestionChip(
+                                onClick = {},
+                                label = { Text("${station?.powerKw ?: 11.0} kW") }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Pricing Rate Banner (No Payment Flow upfront)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.3f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("HOST SET PRICING RATE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "${getCurrencySymbol()}${String.format("%.2f", station?.pricePerKwh ?: 1.5)}",
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Black,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = "per kWh",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        "No upfront bookings or deposit holds. Pay only for the exact amount of kilowatt-hours consumed. Power supply is activated instantly.",
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Wallet Balance Info
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("YOUR WALLET BALANCE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${getCurrencySymbol()}${String.format("%.2f", walletBalance)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = { viewModel.topUpWallet(20.0) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.primary),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("plug_top_up")
+                    ) {
+                        Text("Top-Up $20", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            if (!isCharging) {
+                // Pre-charging config & target setup
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Text("TARGET CHARGING LIMIT", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Desired Energy Target:", style = MaterialTheme.typography.bodyMedium)
+                            Text(String.format("%.1f kWh", customTargetKwh), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+
+                        Slider(
+                            value = customTargetKwh.toFloat(),
+                            onValueChange = { customTargetKwh = it.toDouble() },
+                            valueRange = 5f..80f,
+                            steps = 15,
+                            modifier = Modifier.testTag("energy_limit_slider")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(15.0, 30.0, 50.0).forEach { amount ->
+                                OutlinedButton(
+                                    onClick = { customTargetKwh = amount },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (customTargetKwh == amount) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                                    ),
+                                    border = BorderStroke(1.dp, if (customTargetKwh == amount) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                                ) {
+                                    Text("${amount.toInt()} kWh", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Estimated Maximum Cost:", style = MaterialTheme.typography.bodyMedium)
+                            Text("${getCurrencySymbol()}${String.format("%.2f", customTargetKwh * (station?.pricePerKwh ?: 1.5))}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                }
+
+                // START CHARGING ACTION BUTTON
+                Button(
+                    onClick = {
+                        viewModel.startPlugCharging(stationId, customTargetKwh)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("start_plug_charging_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(imageVector = Icons.Default.Bolt, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Activate Plug & Start Charging", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                }
+            } else {
+                // Active charging metrics and stop charging tab
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // Status Indicator
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text(connectionStatus, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        }
+
+                        // Big Charging Progress Ring
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(160.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                progress = { (liveKwh / customTargetKwh).toFloat().coerceIn(0f, 1f) },
+                                modifier = Modifier.size(140.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                strokeWidth = 8.dp,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(imageVector = Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                                Text(String.format("%.2f kWh", liveKwh), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                                Text("Delivered", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+
+                        // Metrics Grid
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Card(
+                                modifier = Modifier.weight(1f),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("ACCUMULATED COST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text("${getCurrencySymbol()}${String.format("%.2f", liveCost)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                                }
+                            }
+                            Card(
+                                modifier = Modifier.weight(1f),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("TARGET LIMIT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(String.format("%.1f kWh", customTargetKwh), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(imageVector = Icons.Default.Power, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = "IoT handshaking is active. Live data telemetry is streaming directly from the smart socket relay.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // STOP CHARGING TAB/BUTTON (Prominent red)
+                Button(
+                    onClick = {
+                        actualFinalKwh = liveKwh
+                        actualFinalCost = liveCost
+                        viewModel.endPlugCharging(actualFinalKwh, actualFinalCost)
+                        showReceiptDialog = true
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("end_charging_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Icon(imageVector = Icons.Default.Stop, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("End Charging & Stop Supply", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
                 }
             }
         }

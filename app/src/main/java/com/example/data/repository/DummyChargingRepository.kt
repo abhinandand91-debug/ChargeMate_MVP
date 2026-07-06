@@ -23,9 +23,43 @@ class DummyChargingRepository : ChargingRepository {
     private val _stations = MutableStateFlow<List<ChargingStation>>(emptyList())
     override val stations: StateFlow<List<ChargingStation>> = _stations.asStateFlow()
 
+    // Persistent cache of custom-added stations to survive clear/re-seed cycles during testing
+    private val customStations = mutableListOf<ChargingStation>()
+
     // In-memory list of charging bookings
     private val _bookings = MutableStateFlow<List<ChargingBooking>>(emptyList())
     override val bookings: StateFlow<List<ChargingBooking>> = _bookings.asStateFlow()
+
+    // In-memory list of station intents, mapping stationId to the set of driverIds who expressed intent
+    private val _stationIntents = MutableStateFlow<Map<String, Set<String>>>(
+        mapOf(
+            "station_seed_1" to setOf("driver_23", "driver_45", "driver_67"),
+            "station_seed_2" to setOf("driver_12"),
+            "station_seed_3" to setOf("driver_8", "driver_9", "driver_10", "driver_11", "driver_12")
+        )
+    )
+    override val stationIntents: StateFlow<Map<String, Set<String>>> = _stationIntents.asStateFlow()
+
+    override suspend fun toggleIntent(stationId: String, driverId: String): Boolean {
+        val current = _stationIntents.value.toMutableMap()
+        val drivers = current[stationId]?.toMutableSet() ?: mutableSetOf()
+        if (drivers.contains(driverId)) {
+            drivers.remove(driverId)
+        } else {
+            // Remove driver from all other stations
+            for ((key, set) in current) {
+                if (key != stationId && set.contains(driverId)) {
+                    val updatedSet = set.toMutableSet()
+                    updatedSet.remove(driverId)
+                    current[key] = updatedSet
+                }
+            }
+            drivers.add(driverId)
+        }
+        current[stationId] = drivers
+        _stationIntents.value = current
+        return true
+    }
 
     /**
      * Returns the full list of currently available charging stations.
@@ -44,9 +78,16 @@ class DummyChargingRepository : ChargingRepository {
     /**
      * Add a brand new charging station to our memory store.
      */
-    override fun addChargingStation(station: ChargingStation) {
+    fun addChargingStation(station: ChargingStation) {
+        synchronized(customStations) {
+            if (!customStations.any { it.id == station.id }) {
+                customStations.add(station)
+            }
+        }
         val currentList = _stations.value.toMutableList()
-        currentList.add(station)
+        if (!currentList.any { it.id == station.id }) {
+            currentList.add(station)
+        }
         _stations.value = currentList
     }
 
@@ -57,7 +98,7 @@ class DummyChargingRepository : ChargingRepository {
         hostId: String,
         stationName: String,
         address: String,
-        pricePerHour: Double,
+        pricePerKwh: Double,
         isAvailable: Boolean,
         chargerType: String,
         powerKw: Double,
@@ -70,7 +111,7 @@ class DummyChargingRepository : ChargingRepository {
             hostId = hostId,
             stationName = stationName,
             address = address,
-            pricePerHour = pricePerHour,
+            pricePerKwh = pricePerKwh,
             isAvailable = isAvailable,
             chargerType = chargerType,
             powerKw = powerKw,
@@ -83,13 +124,13 @@ class DummyChargingRepository : ChargingRepository {
     }
 
     /**
-     * Update the price per hour of an existing charging station.
+     * Update the price per kWh of an existing charging station.
      */
-    override suspend fun updatePricePerHour(stationId: String, newPrice: Double): Boolean {
+    override suspend fun updatePricePerKwh(stationId: String, newPrice: Double): Boolean {
         val currentList = _stations.value.toMutableList()
         val index = currentList.indexOfFirst { it.id == stationId }
         return if (index != -1) {
-            val updatedStation = currentList[index].copy(pricePerHour = newPrice)
+            val updatedStation = currentList[index].copy(pricePerKwh = newPrice)
             currentList[index] = updatedStation
             _stations.value = currentList
             true
@@ -98,11 +139,16 @@ class DummyChargingRepository : ChargingRepository {
         }
     }
 
+    override suspend fun topUpWallet(driverId: String, amount: Double): Double? {
+        // Local/offline top up simply returns null or calculates new value (ViewModel handles local addition if offline)
+        return null
+    }
+
     override suspend fun updateStationDetails(
         stationId: String,
         name: String,
         address: String,
-        pricePerHour: Double,
+        pricePerKwh: Double,
         chargerType: String,
         powerKw: Double,
         imageUrl: String?,
@@ -115,7 +161,7 @@ class DummyChargingRepository : ChargingRepository {
             val updatedStation = currentList[index].copy(
                 stationName = name,
                 address = address,
-                pricePerHour = pricePerHour,
+                pricePerKwh = pricePerKwh,
                 chargerType = chargerType,
                 powerKw = powerKw,
                 imageUrl = imageUrl,
@@ -148,8 +194,8 @@ class DummyChargingRepository : ChargingRepository {
     override suspend fun createChargingBooking(
         driverId: String,
         stationId: String,
-        selectedHours: Double,
-        pricePerHour: Double
+        selectedKwh: Double,
+        pricePerKwh: Double
     ): ChargingBooking {
         val isAlreadyBooked = _bookings.value.any { it.stationId == stationId && (it.bookingStatus == "PENDING" || it.bookingStatus == "APPROVED") }
         if (isAlreadyBooked) {
@@ -162,9 +208,9 @@ class DummyChargingRepository : ChargingRepository {
             id = "booking_${UUID.randomUUID().toString().take(6)}",
             driverId = driverId,
             stationId = stationId,
-            selectedHours = selectedHours,
-            pricePerHour = pricePerHour,
-            totalAmount = selectedHours * pricePerHour,
+            selectedKwh = selectedKwh,
+            pricePerKwh = pricePerKwh,
+            totalAmount = selectedKwh * pricePerKwh,
             bookingStatus = "PENDING",
             createdAt = isoFormat.format(java.util.Date())
         )
@@ -174,27 +220,32 @@ class DummyChargingRepository : ChargingRepository {
         return newBooking
     }
 
-    override suspend fun createHoldBooking(stationId: String): Boolean {
-        val isAlreadyBooked = _bookings.value.any { 
+    override suspend fun createHoldBooking(stationId: String, driverId: String, kwh: Double): Boolean {
+        val currentBookings = _bookings.value.toMutableList()
+        // Remove existing hold bookings by the same driver to prevent duplicates
+        currentBookings.removeAll { it.stationId == stationId && it.bookingStatus == "HOLD" && it.driverId == driverId }
+
+        val isAlreadyBooked = currentBookings.any { 
             it.stationId == stationId && (it.bookingStatus == "PENDING" || it.bookingStatus == "APPROVED" || it.bookingStatus == "HOLD") 
         }
         if (isAlreadyBooked) {
             return false
         }
+        val station = getStationById(stationId)
+        val rate = station?.pricePerKwh ?: 3.5
         val isoFormat = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }
         val newBooking = ChargingBooking(
             id = "booking_hold_${UUID.randomUUID().toString().take(6)}",
-            driverId = "driver_john",
+            driverId = driverId,
             stationId = stationId,
-            selectedHours = 1.0,
-            pricePerHour = 3.5,
-            totalAmount = 3.5,
+            selectedKwh = kwh,
+            pricePerKwh = rate,
+            totalAmount = kwh * rate,
             bookingStatus = "HOLD",
             createdAt = isoFormat.format(java.util.Date())
         )
-        val currentBookings = _bookings.value.toMutableList()
         currentBookings.add(newBooking)
         _bookings.value = currentBookings
         return true
@@ -209,6 +260,42 @@ class DummyChargingRepository : ChargingRepository {
         return if (index != -1) {
             val booking = currentBookings[index]
             val updatedBooking = booking.copy(bookingStatus = newStatus)
+            currentBookings[index] = updatedBooking
+            _bookings.value = currentBookings
+
+            // Automatically update station's availability
+            val currentStations = _stations.value.toMutableList()
+            val sIndex = currentStations.indexOfFirst { it.id == booking.stationId }
+            if (sIndex != -1) {
+                val isAvail = when (newStatus) {
+                    "APPROVED" -> false // Active charging starts, station becomes occupied (Busy)
+                    "COMPLETED", "CANCELLED" -> true // Charging stops/locks, station becomes free again
+                    else -> currentStations[sIndex].isAvailable
+                }
+                currentStations[sIndex] = currentStations[sIndex].copy(isAvailable = isAvail)
+                _stations.value = currentStations
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    override suspend fun updateBookingDetails(
+        bookingId: String,
+        selectedKwh: Double,
+        totalAmount: Double,
+        newStatus: String
+    ): Boolean {
+        val currentBookings = _bookings.value.toMutableList()
+        val index = currentBookings.indexOfFirst { it.id == bookingId }
+        return if (index != -1) {
+            val booking = currentBookings[index]
+            val updatedBooking = booking.copy(
+                selectedKwh = selectedKwh,
+                totalAmount = totalAmount,
+                bookingStatus = newStatus
+            )
             currentBookings[index] = updatedBooking
             _bookings.value = currentBookings
 
@@ -245,6 +332,7 @@ class DummyChargingRepository : ChargingRepository {
     override fun clearAllData() {
         _stations.value = emptyList()
         _bookings.value = emptyList()
+        _stationIntents.value = emptyMap()
         synchronized(_evProfiles) {
             _evProfiles.clear()
         }
@@ -291,9 +379,34 @@ class DummyChargingRepository : ChargingRepository {
         }
     }
 
-    override suspend fun validateQRCode(stationId: String): com.example.data.network.QrValidationResponse? {
+    private fun isBookingHoldActive(booking: ChargingBooking): Boolean {
+        if (booking.bookingStatus == "APPROVED" || booking.bookingStatus == "COMPLETED") return true
+        if (booking.bookingStatus == "HOLD" || booking.bookingStatus == "PENDING") {
+            val createdAtStr = booking.createdAt ?: return false
+            return try {
+                val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                val createdDate = format.parse(createdAtStr) ?: return false
+                val holdDuration = (1.0 * 60 * 60 * 1000L).toLong() // 1 hour checkout hold
+                val elapsed = System.currentTimeMillis() - createdDate.time
+                elapsed < holdDuration
+            } catch (e: Exception) {
+                false
+            }
+        }
+        return false
+    }
+
+    override suspend fun validateQRCode(stationId: String, driverId: String): com.example.data.network.QrValidationResponse? {
         val station = getStationById(stationId) ?: return null
-        val activeBooking = _bookings.value.find { it.stationId == stationId && (it.bookingStatus == "PENDING" || it.bookingStatus == "APPROVED") }
+        val activeBooking = _bookings.value.find { b ->
+            b.stationId == stationId && (
+                b.bookingStatus == "PENDING" || 
+                b.bookingStatus == "APPROVED" ||
+                (b.bookingStatus == "HOLD" && b.driverId != driverId && isBookingHoldActive(b))
+            )
+        }
         return com.example.data.network.QrValidationResponse(
             stationId = stationId,
             stationName = station.stationName,
@@ -308,18 +421,25 @@ class DummyChargingRepository : ChargingRepository {
         )
     }
 
+    override fun setStationAvailability(stationId: String, isAvailable: Boolean) {
+        val currentList = _stations.value.map {
+            if (it.id == stationId) it.copy(isAvailable = isAvailable) else it
+        }
+        _stations.value = currentList
+    }
+
     override suspend fun seedServerData(isHost: Boolean) {
         if (com.example.BuildConfig.DEBUG) {
-            _stations.value = listOf(
+            val baseList = listOf(
                 ChargingStation(
                     id = "station_seed_1",
                     hostId = "host_alice84",
-                    stationName = "Pune Central AC Charger",
+                    stationName = "Pune Central AC Socket",
                     address = "Pune Central Mall, Ganeshkhind Road, Pune",
-                    pricePerHour = 3.5,
+                    pricePerKwh = 1.5,
                     isAvailable = true,
-                    chargerType = "Type 2",
-                    powerKw = 7.2,
+                    chargerType = "15A Socket (Bring Own Portable)",
+                    powerKw = 3.3,
                     latitude = 18.5312,
                     longitude = 73.8344,
                     imageUrl = "https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=600&q=80"
@@ -327,12 +447,12 @@ class DummyChargingRepository : ChargingRepository {
                 ChargingStation(
                     id = "station_seed_2",
                     hostId = "host_alice84",
-                    stationName = "Koregaon Park DC Fast Charger",
+                    stationName = "Koregaon Park Socket Hub",
                     address = "Lane 7, Koregaon Park, Pune",
-                    pricePerHour = 6.0,
+                    pricePerKwh = 2.0,
                     isAvailable = true,
-                    chargerType = "CCS 2",
-                    powerKw = 50.0,
+                    chargerType = "Type 2 Socket (Bring Own Cable)",
+                    powerKw = 7.2,
                     latitude = 18.5362,
                     longitude = 73.8930,
                     imageUrl = "https://images.unsplash.com/photo-1620216518990-2178351b8c63?auto=format&fit=crop&w=600&q=80"
@@ -340,20 +460,23 @@ class DummyChargingRepository : ChargingRepository {
                 ChargingStation(
                     id = "station_seed_3",
                     hostId = "host_bob99",
-                    stationName = "Deccan Gymkhana Hub",
+                    stationName = "Deccan Gymkhana Domestic Socket",
                     address = "Karve Road, Deccan Gymkhana, Pune",
-                    pricePerHour = 4.0,
+                    pricePerKwh = 1.0,
                     isAvailable = true,
-                    chargerType = "NACS",
-                    powerKw = 11.5,
+                    chargerType = "Normal 3-Pin Socket (BYO Charger)",
+                    powerKw = 2.5,
                     latitude = 18.5144,
                     longitude = 73.8440,
                     imageUrl = "https://images.unsplash.com/photo-1593941707882-a5bba14938c7?auto=format&fit=crop&w=600&q=80"
                 )
-            ).filter { !isHost || it.hostId == "host_alice84" }
+            )
+            val filteredBase = baseList.filter { !isHost || it.hostId == "host_alice84" }
+            val customFiltered = synchronized(customStations) { customStations.toList() }
+            _stations.value = filteredBase + customFiltered
         } else {
             // No hardcoded default stations seeded by default in release builds.
-            _stations.value = emptyList()
+            _stations.value = synchronized(customStations) { customStations.toList() }
         }
     }
 }
