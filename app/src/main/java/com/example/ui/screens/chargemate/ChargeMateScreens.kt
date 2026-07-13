@@ -20,8 +20,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -2342,6 +2340,7 @@ fun ChargingAmountPreviewScreen(
     val bookingError by viewModel.bookingError.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
     val currentDriverId = viewModel.driverId.collectAsState().value
+    val walletBalance by viewModel.driverWalletBalance.collectAsState()
 
     if (bookingError != null) {
         AlertDialog(
@@ -2501,7 +2500,7 @@ fun ChargingAmountPreviewScreen(
                                 color = successContentColors()
                             )
                             Text(
-                                "Your driver wallet balance (${getCurrencySymbol()}50.00) is locked to fund this checkout.",
+                                "Your driver wallet balance (${getCurrencySymbol()}${String.format("%.2f", walletBalance)}) is locked to fund this checkout.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = successContentColors().copy(alpha = 0.8f)
                             )
@@ -3638,8 +3637,8 @@ fun AddChargingStationScreen(
 ) {
     val navBackStackEntry = navController.currentBackStackEntry
     val savedStateHandle = navBackStackEntry?.savedStateHandle
-    val selectedLatitude = savedStateHandle?.get<Double>("selected_latitude")
-    val selectedLongitude = savedStateHandle?.get<Double>("selected_longitude")
+    val selectedLatitude = savedStateHandle?.getStateFlow<Double?>("selected_latitude", null)?.collectAsState()?.value
+    val selectedLongitude = savedStateHandle?.getStateFlow<Double?>("selected_longitude", null)?.collectAsState()?.value
 
     var name by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
@@ -4157,8 +4156,8 @@ fun HostStationListScreen(
 ) {
     val navBackStackEntry = navController.currentBackStackEntry
     val savedStateHandle = navBackStackEntry?.savedStateHandle
-    val selectedLatitude = savedStateHandle?.get<Double>("selected_latitude")
-    val selectedLongitude = savedStateHandle?.get<Double>("selected_longitude")
+    val selectedLatitude = savedStateHandle?.getStateFlow<Double?>("selected_latitude", null)?.collectAsState()?.value
+    val selectedLongitude = savedStateHandle?.getStateFlow<Double?>("selected_longitude", null)?.collectAsState()?.value
 
     val stations by viewModel.stations.collectAsState()
     val myStations = remember(stations) {

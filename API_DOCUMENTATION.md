@@ -75,7 +75,7 @@ All endpoints below do not require an active Bearer Token, except the user profi
 ```
 
 #### 2.1.2 Driver Wallet Top-Up
-* **Endpoint:** `POST /api/v1/driver/topup`
+* **Endpoint:** `POST /api/v1/wallet/topup`
 * **Headers:** `Authorization: Bearer <token>`
 * **Content-Type:** `application/json`
 
@@ -115,7 +115,7 @@ Returns a list of all active charging stations with coordinate mappings.
     "hostId": "host_amit_44",
     "stationName": "Deccan Gymkhana Green Station",
     "address": "Block 4, Deccan Road, Pune, Maharashtra 411004",
-    "pricePerHour": 150.00,
+    "pricePerKwh": 150.00,
     "isAvailable": true,
     "chargerType": "DC Fast (CCS2)",
     "powerKw": 50.0,
@@ -128,7 +128,7 @@ Returns a list of all active charging stations with coordinate mappings.
     "hostId": "host_bob_88",
     "stationName": "Koregaon Park Residential Charger",
     "address": "Lane 5, Koregaon Park, Pune, Maharashtra 411001",
-    "pricePerHour": 95.00,
+    "pricePerKwh": 95.00,
     "isAvailable": false,
     "chargerType": "AC Type 2",
     "powerKw": 11.0,
@@ -148,7 +148,7 @@ Returns a list of all active charging stations with coordinate mappings.
 {
   "stationName": "Kothrud Express Charging Point",
   "address": "DP Road, Kothrud, Pune 411038",
-  "pricePerHour": 120.00,
+  "pricePerKwh": 120.00,
   "isAvailable": true,
   "chargerType": "DC Fast (CCS2)",
   "powerKw": 30.0,
@@ -165,7 +165,7 @@ Returns a list of all active charging stations with coordinate mappings.
   "hostId": "host_amit_44",
   "stationName": "Kothrud Express Charging Point",
   "address": "DP Road, Kothrud, Pune 411038",
-  "pricePerHour": 120.00,
+  "pricePerKwh": 120.00,
   "isAvailable": true,
   "chargerType": "DC Fast (CCS2)",
   "powerKw": 30.0,
@@ -183,7 +183,7 @@ Allows comprehensive modification of station fields, including location pins, ra
 **Request Payload:**
 ```json
 {
-  "pricePerHour": 135.00,
+  "pricePerKwh": 135.00,
   "stationName": "Kothrud Superfast Charging Point",
   "address": "DP Road, Near Petrol Pump, Kothrud, Pune 411038",
   "chargerType": "DC Fast (CCS2)",
@@ -198,7 +198,7 @@ Allows comprehensive modification of station fields, including location pins, ra
 ```json
 {
   "id": "station_pune_99",
-  "pricePerHour": 135.00,
+  "pricePerKwh": 135.00,
   "stationName": "Kothrud Superfast Charging Point",
   "address": "DP Road, Near Petrol Pump, Kothrud, Pune 411038",
   "chargerType": "DC Fast (CCS2)",
@@ -223,8 +223,8 @@ Initiates a spot reservation. The driver wallet balance will lock equivalent tot
 ```json
 {
   "stationId": "station_pune_1",
-  "selectedHours": 2.5,
-  "pricePerHour": 150.00
+  "selectedKwh": 15.0,
+  "pricePerKwh": 150.00
 }
 ```
 
@@ -235,9 +235,9 @@ Initiates a spot reservation. The driver wallet balance will lock equivalent tot
   "driverId": "driver_john_99",
   "stationId": "station_pune_1",
   "stationName": "Deccan Gymkhana Green Station",
-  "selectedHours": 2.5,
-  "pricePerHour": 150.00,
-  "totalAmount": 375.00,
+  "selectedKwh": 15.0,
+  "pricePerKwh": 150.00,
+  "totalAmount": 2250.00,
   "bookingStatus": "PENDING",
   "createdAt": "2026-07-01T08:45:00.000Z"
 }
@@ -254,9 +254,9 @@ Initiates a spot reservation. The driver wallet balance will lock equivalent tot
     "driverId": "driver_john_99",
     "stationId": "station_pune_1",
     "stationName": "Deccan Gymkhana Green Station",
-    "selectedHours": 2.5,
-    "pricePerHour": 150.00,
-    "totalAmount": 375.00,
+    "selectedKwh": 15.0,
+    "pricePerKwh": 150.00,
+    "totalAmount": 2250.00,
     "bookingStatus": "APPROVED",
     "createdAt": "2026-07-01T08:45:00.000Z"
   }
