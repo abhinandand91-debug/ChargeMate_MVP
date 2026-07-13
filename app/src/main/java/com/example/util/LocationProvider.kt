@@ -27,24 +27,54 @@ object LocationProvider {
             return@suspendCancellableCoroutine
         }
         
-        val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context.applicationContext)
+        // 2. Try standard LocationManager first (highly reliable, lightweight, avoids starting active MONITOR_LOCATION AppOps scans)
+        try {
+            val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+            if (locationManager != null) {
+                val gpsLoc = try { locationManager.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER) } catch (e: Exception) { null }
+                val netLoc = try { locationManager.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER) } catch (e: Exception) { null }
+                val passiveLoc = try { locationManager.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER) } catch (e: Exception) { null }
+                
+                val bestLoc = listOfNotNull(gpsLoc, netLoc, passiveLoc)
+                    .maxByOrNull { it.time }
+                
+                if (bestLoc != null) {
+                    android.util.Log.d("LocationProvider", "Successfully retrieved location from LocationManager cache")
+                    if (continuation.isActive) {
+                        continuation.resume(bestLoc)
+                    }
+                    return@suspendCancellableCoroutine
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("LocationProvider", "Error querying standard LocationManager", e)
+        }
+
+        // 3. Fallback to Fused Location Provider Client (using the active context to ensure proper AppOps attribution)
+        val fusedLocationClient = try {
+            LocationServices.getFusedLocationProviderClient(context)
+        } catch (e: Exception) {
+            android.util.Log.e("LocationProvider", "Failed to get FusedLocationProviderClient", e)
+            if (continuation.isActive) {
+                continuation.resume(null)
+            }
+            return@suspendCancellableCoroutine
+        }
         
-        // 2. Try lastLocation first to avoid starting active GPS tracking unnecessarily (and avoiding AppOps mismatch logs)
         try {
             fusedLocationClient.lastLocation
                 .addOnSuccessListener { lastLoc: Location? ->
                     if (lastLoc != null) {
-                        android.util.Log.d("LocationProvider", "Successfully retrieved last location")
+                        android.util.Log.d("LocationProvider", "Successfully retrieved last location from Fused Provider")
                         if (continuation.isActive) {
                             continuation.resume(lastLoc)
                         }
                     } else {
-                        // 3. Fallback to getCurrentLocation only if lastLocation is null
                         requestNewCurrentLocation(fusedLocationClient, hasFine, continuation)
                     }
                 }
                 .addOnFailureListener { e ->
-                    android.util.Log.e("LocationProvider", "Failed to get last location, trying getCurrentLocation", e)
+                    android.util.Log.e("LocationProvider", "Failed to get last location from Fused Provider, trying getCurrentLocation", e)
                     requestNewCurrentLocation(fusedLocationClient, hasFine, continuation)
                 }
         } catch (e: Exception) {

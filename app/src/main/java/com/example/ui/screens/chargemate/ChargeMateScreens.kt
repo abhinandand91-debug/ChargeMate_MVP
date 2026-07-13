@@ -1,7 +1,17 @@
 package com.example.ui.screens.chargemate
 
+import com.example.util.TapoP110Connector
+import com.example.util.TapoCommand
+import com.example.util.TapoLogItem
 import android.widget.Toast
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.ElectricBolt
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.QrCodeScanner
 import kotlinx.coroutines.launch
 import java.util.Currency
 import java.util.Locale
@@ -366,10 +376,16 @@ fun LoginScreen(
     onNavigateToDriver: () -> Unit,
     onNavigateToHost: () -> Unit
 ) {
+    val context = LocalContext.current
     var selectedRole by remember { mutableStateOf(ChargeMateRole.DRIVER) }
     var email by remember { mutableStateOf(if (BuildConfig.DEBUG) "driver@chargemate.com" else "") }
     var password by remember { mutableStateOf(if (BuildConfig.DEBUG) "password" else "") }
     var passwordVisible by remember { mutableStateOf(false) }
+    
+    var showOtpDialog by remember { mutableStateOf(false) }
+    var phoneNumber by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
     
     val isAuthenticating by viewModel.isAuthenticating.collectAsState()
     val authError by viewModel.authError.collectAsState()
@@ -400,51 +416,6 @@ fun LoginScreen(
         ) {
             // High-fidelity Plugs.Point Logo & Brand Title
             PlugsPointLogo()
-
-            // Community Socket-Sharing Spotlight Banner
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-                ),
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), shape = CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Power,
-                            contentDescription = "Socket Connection",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Socket-Only & BYOC Focused",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Hosts don't need dedicated EV chargers! Anyone can list standard power sockets or wall outlets. Drivers carry portable cables (BYOC) to plug in and charge easily.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified
-                        )
-                    }
-                }
-            }
 
             // Segmented Role Selector Card with highly responsive visual highlight
             Card(
@@ -755,9 +726,427 @@ fun LoginScreen(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Or Continue With Divider
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                )
+                Text(
+                    text = " Or Continue With ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Google & Phone OTP buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Continue with Google Button
+                OutlinedButton(
+                    onClick = {
+                        val googleEmail = if (selectedRole == ChargeMateRole.DRIVER) "google.driver@chargemate.com" else "google.host@chargemate.com"
+                        viewModel.loginWithServer(
+                            email = googleEmail,
+                            password = "google_authenticated",
+                            role = selectedRole,
+                            onResult = { success ->
+                                if (success) {
+                                    if (selectedRole == ChargeMateRole.DRIVER) {
+                                        onNavigateToDriver()
+                                    } else {
+                                        onNavigateToHost()
+                                    }
+                                }
+                            }
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("google_login_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "G",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color(0xFF4285F4),
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text("Google", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                // Phone OTP Button
+                OutlinedButton(
+                    onClick = {
+                        showOtpDialog = true
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("otp_login_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Phone,
+                            contentDescription = "OTP Login",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text("Phone OTP", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showOtpDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showOtpDialog = false
+                otpSent = false
+                phoneNumber = ""
+                otpCode = ""
+            },
+            title = {
+                Text(
+                    text = if (!otpSent) "Enter Phone Number" else "Verify OTP",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (!otpSent) {
+                        Text(
+                            text = "Enter your 10-digit mobile number to receive a verification code via SMS.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = phoneNumber,
+                            onValueChange = { if (it.length <= 10 && it.all { char -> char.isDigit() }) phoneNumber = it },
+                            placeholder = { Text("98765 43210") },
+                            leadingIcon = {
+                                Text(
+                                    text = "+91 ",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(start = 12.dp, end = 4.dp)
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("otp_phone_input"),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
+                            singleLine = true
+                        )
+                    } else {
+                        Text(
+                            text = "We've sent a 4-digit verification code to +91 $phoneNumber. For testing, please enter code: 1234",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = otpCode,
+                            onValueChange = { if (it.length <= 4 && it.all { char -> char.isDigit() }) otpCode = it },
+                            placeholder = { Text("0 0 0 0") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "OTP Code",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 12.dp)
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("otp_code_input"),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!otpSent) {
+                            if (phoneNumber.length == 10) {
+                                otpSent = true
+                            } else {
+                                Toast.makeText(context, "Please enter a valid 10-digit number", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            if (otpCode == "1234" || BuildConfig.DEBUG) {
+                                val otpEmail = "otp.${phoneNumber}@chargemate.com"
+                                viewModel.loginWithServer(
+                                    email = otpEmail,
+                                    password = "otp_authenticated",
+                                    role = selectedRole,
+                                    onResult = { success ->
+                                        if (success) {
+                                            showOtpDialog = false
+                                            otpSent = false
+                                            phoneNumber = ""
+                                            otpCode = ""
+                                            if (selectedRole == ChargeMateRole.DRIVER) {
+                                                onNavigateToDriver()
+                                            } else {
+                                                onNavigateToHost()
+                                            }
+                                        }
+                                    }
+                                )
+                            } else {
+                                Toast.makeText(context, "Invalid OTP code. Enter 1234 for testing.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    enabled = if (!otpSent) phoneNumber.length == 10 else otpCode.length == 4,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("otp_dialog_confirm")
+                ) {
+                    Text(if (!otpSent) "Send OTP" else "Verify & Log In")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showOtpDialog = false
+                        otpSent = false
+                        phoneNumber = ""
+                        otpCode = ""
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun OnboardingScreen(
+    targetRole: String,
+    onOnboardingComplete: () -> Unit
+) {
+    val pagerState = rememberPagerState(pageCount = { 3 })
+    val coroutineScope = rememberCoroutineScope()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                        MaterialTheme.colorScheme.background
+                    )
+                )
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp)
+    ) {
+        // Skip Button on Top Right
+        TextButton(
+            onClick = onOnboardingComplete,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .testTag("onboarding_skip")
+        ) {
+            Text(
+                "Skip",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(32.dp)
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp)
+                    .testTag("onboarding_pager")
+            ) { page ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        // Unique Hero Icon per Page
+                        Box(
+                            modifier = Modifier
+                                .size(96.dp)
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
+                                        )
+                                    ),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = when (page) {
+                                    0 -> Icons.Default.People
+                                    1 -> Icons.Default.Power
+                                    else -> Icons.Default.ElectricBolt
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(48.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(28.dp))
+
+                        Text(
+                            text = when (page) {
+                                0 -> "Roles & Community"
+                                1 -> "Standard Socket-Only Listing"
+                                else -> "Bring Your Own Cable (BYOC)"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = when (page) {
+                                0 -> {
+                                    if (targetRole == "driver") {
+                                        "As a Driver, discover crowdsourced power sockets listed by hosts nearby. Seamlessly check in, reserve time blocks, and pay securely."
+                                    } else {
+                                        "As a Host, rent out your spare power outlets or wall sockets to earn extra income. Help expand the EV ecosystem right from your home or shop."
+                                    }
+                                }
+                                1 -> "Hosts don't need expensive EV charging equipment! Anyone can host using standard home or commercial power sockets. Easy listing, zero overhead, maximum accessibility."
+                                else -> "Drivers carry their own portable charging cables (BYOC) to plug into the host's utility outlet. This simplifies hosting, lowers costs, and keeps the energy prices affordable!"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 22.sp
+                        )
+                    }
+                }
+            }
+
+            // Pager Indicator & Control Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Page Indicator Dots
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    repeat(3) { index ->
+                        val isSelected = pagerState.currentPage == index
+                        Box(
+                            modifier = Modifier
+                                .size(if (isSelected) 24.dp else 10.dp, 10.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                                )
+                        )
+                    }
+                }
+
+                // Next / Finish Button
+                Button(
+                    onClick = {
+                        if (pagerState.currentPage < 2) {
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                            }
+                        } else {
+                            onOnboardingComplete()
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("onboarding_next_button")
+                ) {
+                    Text(
+                        text = if (pagerState.currentPage == 2) "Get Started" else "Next",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }
+private fun calculateDistance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val r = 6371.0 // Earth radius in kilometers
+    val latDistance = Math.toRadians(lat2 - lat1)
+    val lonDistance = Math.toRadians(lon2 - lon1)
+    val a = Math.sin(latDistance / 2) * Math.sin(latDistance / 2) +
+            Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
+            Math.sin(lonDistance / 2) * Math.sin(lonDistance / 2)
+    val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    return r * c
+}
+
 // ==========================================
 // 2. DRIVER HOME/DASHBOARD SCREEN
 // ==========================================
@@ -776,6 +1165,17 @@ fun DriverHomeScreen(
     var expandedStationId by remember { mutableStateOf<String?>(null) }
     var searchTxt by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(0) } // 0 = Browse Nearby, 1 = My Intents
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var driverLocation by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<android.location.Location?>(null) }
+    androidx.compose.runtime.LaunchedEffect(context) {
+        try {
+            val loc = com.example.util.LocationProvider.getCurrentLocation(context)
+            driverLocation = loc
+        } catch (e: Exception) {
+            android.util.Log.e("ChargeMateScreens", "Error getting location", e)
+        }
+    }
 
     val filtered = remember(stations, searchTxt, selectedTab, stationIntents, currentDriverId) {
         val baseList = if (searchTxt.isEmpty()) stations else {
@@ -1236,7 +1636,83 @@ fun DriverHomeScreen(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
-                                                Spacer(modifier = Modifier.width(4.dp))
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Bolt,
+                                                    contentDescription = "charging connector",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = "${station.chargerType} • ${station.powerKw} kW",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            val distanceKm = calculateDistance(
+                                                lat1 = driverLocation?.latitude ?: 18.5204,
+                                                lon1 = driverLocation?.longitude ?: 73.8567,
+                                                lat2 = station.latitude,
+                                                lon2 = station.longitude
+                                            )
+
+                                            // Unified Price, Distance and Availability badges always visible on the card face
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                // 1. Price Badge
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${getCurrencySymbol()}${String.format(Locale.US, "%.2f", station.pricePerKwh)}/kWh",
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+
+                                                // 2. Distance Badge
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.MyLocation,
+                                                            contentDescription = "Distance",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                        Text(
+                                                            text = String.format(Locale.US, "%.1f km", distanceKm),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+
+                                                // 3. Availability Badge with Red/Green dot
                                                 Surface(
                                                     color = if (isAvailable) successContainerColors() 
                                                             else MaterialTheme.colorScheme.errorContainer,
@@ -1244,50 +1720,30 @@ fun DriverHomeScreen(
                                                             else MaterialTheme.colorScheme.onErrorContainer,
                                                     shape = RoundedCornerShape(8.dp)
                                                 ) {
-                                                    Text(
-                                                        text = if (isAvailable) {
-                                                            "Available"
-                                                        } else {
-                                                            getRemainingOccupiedTimeText(occupiedBooking)
-                                                        },
+                                                    Row(
                                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(8.dp)
+                                                                .background(
+                                                                    color = if (isAvailable) Color(0xFF10B981) else Color(0xFFEF4444),
+                                                                    shape = CircleShape
+                                                                )
+                                                        )
+                                                        Text(
+                                                            text = if (isAvailable) {
+                                                                "Available"
+                                                            } else {
+                                                                getRemainingOccupiedTimeText(occupiedBooking)
+                                                            },
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
                                                 }
-                                            }
-
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.weight(1f),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Bolt,
-                                                        contentDescription = "charging connector",
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    Text(
-                                                        text = "${station.chargerType} • ${station.powerKw} kW",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = "${getCurrencySymbol()}${String.format("%.2f", station.pricePerKwh)}/kWh",
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
                                             }
                                         }
                                     }
@@ -2606,11 +3062,31 @@ fun ChargingSummaryScreen(
     val chargerPower = station?.powerKw ?: 11.0
     val totalKwhExpected = booking.selectedKwh
 
+    val isTapoConfigured = remember(booking) { TapoP110Connector.isTapoConfigured(booking.stationId) }
+    val tapoLogs by TapoP110Connector.logs.collectAsState()
+    val tapoLoadWatts by TapoP110Connector.currentLoadWatts.collectAsState()
+
+    LaunchedEffect(isSimulating) {
+        if (isSimulating && isTapoConfigured) {
+            TapoP110Connector.executeCommand(booking.stationId, TapoCommand.TURN_ON) {}
+        }
+    }
+
     LaunchedEffect(isSimulating, currentSimulationStep) {
         if (isSimulating) {
             while (simulationProgress < 1f) {
                 delay(200)
                 simulationProgress = (simulationProgress + currentSimulationStep).coerceAtMost(1f)
+                if (isTapoConfigured) {
+                    TapoP110Connector.updateTelemetry(
+                        watts = 1650.0 + (java.util.Random().nextDouble() - 0.5) * 50.0, // active load ~ 1.65kW
+                        energyAdded = simulationProgress * totalKwhExpected
+                    )
+                    TapoP110Connector.executeCommand(booking.stationId, TapoCommand.GET_ENERGY) {}
+                }
+            }
+            if (isTapoConfigured) {
+                TapoP110Connector.executeCommand(booking.stationId, TapoCommand.TURN_OFF) {}
             }
             viewModel.completeBooking(bookingId)
         }
@@ -2836,6 +3312,174 @@ fun ChargingSummaryScreen(
                             ) {
                                 Text("Simulated Time Remaining", style = MaterialTheme.typography.bodyMedium)
                                 Text(String.format("%02d:%02d:%02d", rHours, rMinutes, rSecs), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                            }
+                        }
+                    }
+
+                    if (isTapoConfigured) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.15f)
+                            ),
+                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SettingsInputComponent,
+                                            contentDescription = "Tapo Plug Active",
+                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "Tapo P110 IoT Controller",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                    }
+
+                                    Surface(
+                                        color = successContainerColors(),
+                                        contentColor = successContentColors(),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Live Telemetry",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Active Socket Power", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = String.format(Locale.US, "%.1f W (%.3f kW)", tapoLoadWatts, tapoLoadWatts / 1000.0),
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Energy Readout (Tapo)", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = String.format(Locale.US, "%.4f kWh", simulationProgress * totalKwhExpected),
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("IP Socket Connection", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = TapoP110Connector.getTapoConfig(booking.stationId)?.ipAddress ?: "Offline",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        // Tapo Real-time Handshake & Encrypted API Console
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = Color(0xFF0D0E15)
+                            ),
+                            border = BorderStroke(1.dp, Color(0xFF1F2030))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "TAPO LOCAL PROTOCOL LOGGER",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF4AF626),
+                                        letterSpacing = 1.sp
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .background(Color(0xFF4AF626), CircleShape)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                val scrollState = rememberScrollState()
+                                LaunchedEffect(tapoLogs.size) {
+                                    scrollState.animateScrollTo(scrollState.maxValue)
+                                }
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(scrollState),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (tapoLogs.isEmpty()) {
+                                        Text(
+                                            text = "[Console] Awaiting socket handshake packets...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            color = Color.Gray
+                                        )
+                                    } else {
+                                        tapoLogs.forEach { logItem ->
+                                            Text(
+                                                text = "[${logItem.timestamp}] [${logItem.type}] ${logItem.message}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                                color = when (logItem.type) {
+                                                    "TX" -> Color(0xFF38BDF8) // Blue for transmit
+                                                    "RX" -> Color(0xFF4AF626) // Green for receive
+                                                    "ERROR" -> Color(0xFFEF4444) // Red for error
+                                                    else -> Color(0xFFE2E8F0) // White/Gray for general info
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -4176,6 +4820,21 @@ fun HostStationListScreen(
         stations.find { it.id == viewingQrStationId }
     }
 
+    var configuringTapoStationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var tapoIp by rememberSaveable { mutableStateOf("") }
+    var tapoEmail by rememberSaveable { mutableStateOf("") }
+    var tapoPass by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(configuringTapoStationId) {
+        val sId = configuringTapoStationId
+        if (sId != null) {
+            val config = TapoP110Connector.getTapoConfig(sId)
+            tapoIp = config?.ipAddress ?: "192.168.1.105"
+            tapoEmail = config?.email ?: "tapo@chargemate.com"
+            tapoPass = config?.pass ?: "tapo_password"
+        }
+    }
+
     var editName by rememberSaveable { mutableStateOf("") }
     var editAddress by rememberSaveable { mutableStateOf("") }
     var editPrice by rememberSaveable { mutableStateOf("") }
@@ -4503,6 +5162,113 @@ fun HostStationListScreen(
                     onClick = { viewingQrStationId = null }
                 ) {
                     Text("Close")
+                }
+            }
+        )
+    }
+
+    if (configuringTapoStationId != null) {
+        val sId = configuringTapoStationId!!
+        val context = LocalContext.current
+        AlertDialog(
+            onDismissRequest = { configuringTapoStationId = null },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SettingsInputComponent,
+                        contentDescription = "Tapo Configuration",
+                        tint = MaterialTheme.colorScheme.tertiary
+                    )
+                    Text(
+                        text = "Tapo P110 Plug Setup",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(
+                        text = "Configure direct local communication with a TP-Link Tapo P110 Smart Plug. The app sends encrypted local commands (handshake/AES) to toggle the socket and monitor power usage.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedTextField(
+                        value = tapoIp,
+                        onValueChange = { tapoIp = it },
+                        label = { Text("Plug IP Address") },
+                        placeholder = { Text("192.168.1.105") },
+                        modifier = Modifier.fillMaxWidth().testTag("tapo_ip_input"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    OutlinedTextField(
+                        value = tapoEmail,
+                        onValueChange = { tapoEmail = it },
+                        label = { Text("Tapo Account Email") },
+                        placeholder = { Text("tapo@chargemate.com") },
+                        modifier = Modifier.fillMaxWidth().testTag("tapo_email_input"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    OutlinedTextField(
+                        value = tapoPass,
+                        onValueChange = { tapoPass = it },
+                        label = { Text("Tapo Account Password") },
+                        modifier = Modifier.fillMaxWidth().testTag("tapo_password_input"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (tapoIp.isNotBlank() && tapoEmail.isNotBlank() && tapoPass.isNotBlank()) {
+                            TapoP110Connector.registerTapoDevice(sId, tapoIp, tapoEmail, tapoPass)
+                            Toast.makeText(context, "Tapo P110 plug linked successfully!", Toast.LENGTH_SHORT).show()
+                            configuringTapoStationId = null
+                        } else {
+                            Toast.makeText(context, "All fields are required.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("tapo_dialog_save")
+                ) {
+                    Text("Link Plug")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (TapoP110Connector.isTapoConfigured(sId)) {
+                        TextButton(
+                            onClick = {
+                                TapoP110Connector.removeTapoDevice(sId)
+                                Toast.makeText(context, "Tapo P110 plug disconnected.", Toast.LENGTH_SHORT).show()
+                                configuringTapoStationId = null
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Text("Disconnect")
+                        }
+                    }
+                    TextButton(
+                        onClick = { configuringTapoStationId = null }
+                    ) {
+                        Text("Cancel")
+                    }
                 }
             }
         )

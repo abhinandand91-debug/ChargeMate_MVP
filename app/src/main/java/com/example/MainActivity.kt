@@ -63,6 +63,10 @@ class MainActivity : ComponentActivity() {
 fun ChargeMateApp() {
     val navController = rememberNavController()
     val chargeMateViewModel: ChargeMateViewModel = viewModel()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sharedPrefs = androidx.compose.runtime.remember(context) {
+        context.getSharedPreferences("chargemate_prefs", android.content.Context.MODE_PRIVATE)
+    }
 
     NavHost(
         navController = navController,
@@ -76,13 +80,49 @@ fun ChargeMateApp() {
             LoginScreen(
                 viewModel = chargeMateViewModel,
                 onNavigateToDriver = {
-                    navController.navigate(ChargeMateRoute.DriverHome.route) {
-                        popUpTo(ChargeMateRoute.Login.route) { inclusive = true }
+                    val hasSeenOnboarding = sharedPrefs.getBoolean("has_seen_onboarding", false)
+                    if (hasSeenOnboarding) {
+                        navController.navigate(ChargeMateRoute.DriverHome.route) {
+                            popUpTo(ChargeMateRoute.Login.route) { inclusive = true }
+                        }
+                    } else {
+                        navController.navigate("onboarding/driver") {
+                            popUpTo(ChargeMateRoute.Login.route) { inclusive = true }
+                        }
                     }
                 },
                 onNavigateToHost = {
-                    navController.navigate(ChargeMateRoute.HostHome.route) {
-                        popUpTo(ChargeMateRoute.Login.route) { inclusive = true }
+                    val hasSeenOnboarding = sharedPrefs.getBoolean("has_seen_onboarding", false)
+                    if (hasSeenOnboarding) {
+                        navController.navigate(ChargeMateRoute.HostHome.route) {
+                            popUpTo(ChargeMateRoute.Login.route) { inclusive = true }
+                        }
+                    } else {
+                        navController.navigate("onboarding/host") {
+                            popUpTo(ChargeMateRoute.Login.route) { inclusive = true }
+                        }
+                    }
+                }
+            )
+        }
+
+        // 1.5. Post-Login Onboarding Screen (3 Swipe Cards explaining roles and socket focus)
+        composable(
+            route = "onboarding/{targetRole}",
+            arguments = listOf(navArgument("targetRole") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val targetRole = backStackEntry.arguments?.getString("targetRole") ?: "driver"
+            OnboardingScreen(
+                targetRole = targetRole,
+                onOnboardingComplete = {
+                    sharedPrefs.edit().putBoolean("has_seen_onboarding", true).apply()
+                    val destination = if (targetRole == "driver") {
+                        ChargeMateRoute.DriverHome.route
+                    } else {
+                        ChargeMateRoute.HostHome.route
+                    }
+                    navController.navigate(destination) {
+                        popUpTo("onboarding/{targetRole}") { inclusive = true }
                     }
                 }
             )
