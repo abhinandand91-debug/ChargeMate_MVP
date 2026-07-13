@@ -27,7 +27,7 @@ object LocationProvider {
             return@suspendCancellableCoroutine
         }
         
-        val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
+        val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context.applicationContext)
         
         // 2. Try lastLocation first to avoid starting active GPS tracking unnecessarily (and avoiding AppOps mismatch logs)
         try {

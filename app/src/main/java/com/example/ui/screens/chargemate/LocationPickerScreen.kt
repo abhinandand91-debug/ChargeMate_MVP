@@ -45,6 +45,15 @@ fun LocationPickerScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val isGmsAvailable = remember(context) {
+        try {
+            val availability = com.google.android.gms.common.GoogleApiAvailability.getInstance()
+            val resultCode = availability.isGooglePlayServicesAvailable(context)
+            resultCode == com.google.android.gms.common.ConnectionResult.SUCCESS
+        } catch (e: Throwable) {
+            false
+        }
+    }
 
     // Check if initial coordinates are passed
     val initialLat = navController.currentBackStackEntry?.savedStateHandle?.get<Double>("initial_latitude")
@@ -70,7 +79,7 @@ fun LocationPickerScreen(
         )
     )
 
-    val isLocationGranted = remember(locationPermissionState.allPermissionsGranted) {
+    val isLocationGranted = remember(locationPermissionState.permissions) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
@@ -94,9 +103,11 @@ fun LocationPickerScreen(
                     if (loc != null) {
                         val currentLatLng = LatLng(loc.latitude, loc.longitude)
                         markerLocation = currentLatLng
-                        cameraPositionState.animate(
-                            CameraUpdateFactory.newLatLngZoom(currentLatLng, 15f)
-                        )
+                        if (isGmsAvailable) {
+                            cameraPositionState.animate(
+                                CameraUpdateFactory.newLatLngZoom(currentLatLng, 15f)
+                            )
+                        }
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("LocationPickerScreen", "Failed to retrieve location on launch", e)
@@ -110,16 +121,6 @@ fun LocationPickerScreen(
             .fillMaxSize()
             .testTag("location_picker_screen")
     ) {
-        val isGmsAvailable = remember(context) {
-            try {
-                val availability = com.google.android.gms.common.GoogleApiAvailability.getInstance()
-                val resultCode = availability.isGooglePlayServicesAvailable(context)
-                resultCode == com.google.android.gms.common.ConnectionResult.SUCCESS
-            } catch (e: Throwable) {
-                false
-            }
-        }
-
         if (isGmsAvailable) {
             // Google Map Composable
             GoogleMap(
@@ -242,9 +243,11 @@ fun LocationPickerScreen(
                                 if (loc != null) {
                                     val currentLatLng = LatLng(loc.latitude, loc.longitude)
                                     markerLocation = currentLatLng
-                                    cameraPositionState.animate(
-                                        CameraUpdateFactory.newLatLngZoom(currentLatLng, 16f)
-                                    )
+                                    if (isGmsAvailable) {
+                                        cameraPositionState.animate(
+                                            CameraUpdateFactory.newLatLngZoom(currentLatLng, 16f)
+                                        )
+                                    }
                                 }
                             } catch (e: Exception) {
                                 android.util.Log.e("LocationPickerScreen", "Failed to retrieve location from GPS button", e)

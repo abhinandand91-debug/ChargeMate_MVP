@@ -17,6 +17,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +82,15 @@ fun StationMapScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val isGmsAvailable = remember(context) {
+        try {
+            val availability = com.google.android.gms.common.GoogleApiAvailability.getInstance()
+            val resultCode = availability.isGooglePlayServicesAvailable(context)
+            resultCode == com.google.android.gms.common.ConnectionResult.SUCCESS
+        } catch (e: Throwable) {
+            false
+        }
+    }
     val stations by viewModel.stations.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
     val currentDriverId by viewModel.driverId.collectAsState()
@@ -131,7 +144,7 @@ fun StationMapScreen(
         )
     )
 
-    val isLocationGranted = remember(locationPermissionState.allPermissionsGranted) {
+    val isLocationGranted = remember(locationPermissionState.permissions) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
@@ -144,6 +157,18 @@ fun StationMapScreen(
 
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(defaultLocation, 13f)
+    }
+
+    var isMapsInitialized by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        if (isGmsAvailable) {
+            try {
+                com.google.android.gms.maps.MapsInitializer.initialize(context)
+                isMapsInitialized = true
+            } catch (e: Exception) {
+                android.util.Log.e("StationMapScreen", "Failed to initialize Maps SDK", e)
+            }
+        }
     }
 
     // Request permissions once on entry if not already granted
@@ -162,9 +187,6 @@ fun StationMapScreen(
                 if (loc != null) {
                     val driverLatLng = LatLng(loc.latitude, loc.longitude)
                     driverLocation = driverLatLng
-                    cameraPositionState.animate(
-                        CameraUpdateFactory.newLatLngZoom(driverLatLng, 13f)
-                    )
                 }
             } catch (e: Exception) {
                 android.util.Log.e("StationMapScreen", "Failed to retrieve current location at launch", e)
@@ -176,6 +198,59 @@ fun StationMapScreen(
     var selectedStation by remember { mutableStateOf<ChargingStation?>(null) }
     var routeDetails by remember { mutableStateOf<RouteDetails?>(null) }
     var isLoadingRoute by remember { mutableStateOf(false) }
+
+    val lazyListState = rememberLazyListState()
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val cardWidth = 280.dp
+    val sidePadding = remember(screenWidth) {
+        val remaining = screenWidth - cardWidth
+        if (remaining > 0.dp) remaining / 2 else 16.dp
+    }
+
+    // Derived state to find which station is centered in the view port
+    val centeredItem = remember(lazyListState) {
+        derivedStateOf {
+            val layoutInfo = lazyListState.layoutInfo
+            val visibleItems = layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) return@derivedStateOf null
+            
+            val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+            visibleItems.minByOrNull { item ->
+                val itemCenter = item.offset + item.size / 2f
+                kotlin.math.abs(itemCenter - viewportCenter)
+            }
+        }
+    }
+
+    val activeCenteredStation = remember(filteredStations) {
+        derivedStateOf {
+            val item = centeredItem.value
+            if (item != null && item.index in filteredStations.indices) {
+                filteredStations[item.index]
+            } else {
+                null
+            }
+        }
+    }
+
+    var lastCenteredStationId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(lazyListState.isScrollInProgress, activeCenteredStation.value) {
+        val station = activeCenteredStation.value
+        if (station != null && !lazyListState.isScrollInProgress && station.id != lastCenteredStationId && selectedStation == null) {
+            lastCenteredStationId = station.id
+            if (isGmsAvailable) {
+                coroutineScope.launch {
+                    cameraPositionState.animate(
+                        CameraUpdateFactory.newLatLngZoom(
+                            LatLng(station.latitude, station.longitude),
+                            14f
+                        )
+                    )
+                }
+            }
+        }
+    }
 
     val mapsApiKey = remember { MapsApiKeyProvider.getApiKey(context) }
 
@@ -203,16 +278,6 @@ fun StationMapScreen(
             .fillMaxSize()
             .testTag("station_map_screen")
     ) {
-        val isGmsAvailable = remember(context) {
-            try {
-                val availability = com.google.android.gms.common.GoogleApiAvailability.getInstance()
-                val resultCode = availability.isGooglePlayServicesAvailable(context)
-                resultCode == com.google.android.gms.common.ConnectionResult.SUCCESS
-            } catch (e: Throwable) {
-                false
-            }
-        }
-
         if (isGmsAvailable) {
             // Google Map composable
             GoogleMap(
@@ -231,10 +296,15 @@ fun StationMapScreen(
             ) {
                 // Driver/User actual vehicle location marker
                 driverLocation?.let { dLoc ->
-                    val carIcon = remember {
-                        try {
-                            bitmapDescriptorFromVector(context, com.example.R.drawable.ic_car)
-                        } catch (e: Exception) {
+                    val carIcon = remember(isMapsInitialized) {
+                        if (isMapsInitialized) {
+                            try {
+                                bitmapDescriptorFromVector(context, com.example.R.drawable.ic_car)
+                                    ?: BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
+                            } catch (e: Throwable) {
+                                null
+                            }
+                        } else {
                             null
                         }
                     }
@@ -242,7 +312,7 @@ fun StationMapScreen(
                         state = MarkerState(position = dLoc),
                         title = "My Vehicle",
                         snippet = "Active EV Driver Location",
-                        icon = carIcon ?: BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
+                        icon = carIcon
                     )
                 }
 
@@ -257,15 +327,23 @@ fun StationMapScreen(
                     }
                     val isAvailable = occupiedBooking == null
                     
-                    val stationIcon = remember(isAvailable) {
-                        try {
-                            val resId = if (isAvailable) {
-                                com.example.R.drawable.ic_station_available
-                            } else {
-                                com.example.R.drawable.ic_station_unavailable
+                    val stationIcon = remember(isAvailable, isMapsInitialized) {
+                        if (isMapsInitialized) {
+                            try {
+                                val resId = if (isAvailable) {
+                                    com.example.R.drawable.ic_station_available
+                                } else {
+                                    com.example.R.drawable.ic_station_unavailable
+                                }
+                                bitmapDescriptorFromVector(context, resId)
+                                    ?: BitmapDescriptorFactory.defaultMarker(
+                                        if (isAvailable) BitmapDescriptorFactory.HUE_GREEN 
+                                        else BitmapDescriptorFactory.HUE_RED
+                                    )
+                            } catch (e: Throwable) {
+                                null
                             }
-                            bitmapDescriptorFromVector(context, resId)
-                        } catch (e: Exception) {
+                        } else {
                             null
                         }
                     }
@@ -278,10 +356,7 @@ fun StationMapScreen(
                         } else {
                             getRemainingOccupiedTimeText(occupiedBooking)
                         },
-                        icon = stationIcon ?: BitmapDescriptorFactory.defaultMarker(
-                            if (isAvailable) BitmapDescriptorFactory.HUE_GREEN 
-                            else BitmapDescriptorFactory.HUE_RED
-                        ),
+                        icon = stationIcon,
                         onClick = {
                             selectedStation = station
                             coroutineScope.launch {
@@ -311,7 +386,8 @@ fun StationMapScreen(
                 driverLocation = driverLocation,
                 bookings = bookings,
                 stationIntents = stationIntents,
-                onMapClick = { selectedStation = null }
+                onMapClick = { selectedStation = null },
+                focusedStation = activeCenteredStation.value
             )
         }
 
@@ -446,9 +522,11 @@ fun StationMapScreen(
                             driverLocation
                         }
                         if (targetLatLng != null) {
-                            cameraPositionState.animate(
-                                CameraUpdateFactory.newLatLngZoom(targetLatLng, 14f)
-                            )
+                            if (isGmsAvailable) {
+                                cameraPositionState.animate(
+                                    CameraUpdateFactory.newLatLngZoom(targetLatLng, 14f)
+                                )
+                            }
                         } else {
                             if (!isLocationGranted) {
                                 locationPermissionState.launchMultiplePermissionRequest()
@@ -510,10 +588,12 @@ fun StationMapScreen(
 
                     // Horizontal Station Scroller Chips
                     LazyRow(
+                        state = lazyListState,
+                        flingBehavior = rememberSnapFlingBehavior(lazyListState),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("map_horizontal_chips"),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        contentPadding = PaddingValues(horizontal = sidePadding),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filteredStations) { station ->
@@ -533,28 +613,52 @@ fun StationMapScreen(
                                 )
                             }
                             val isAvailable = occupiedBooking == null
+                            val isCentered = activeCenteredStation.value?.id == station.id
+                            val scaleAmount by animateFloatAsState(
+                                targetValue = if (isCentered) 1.04f else 0.96f,
+                                animationSpec = spring(stiffness = Spring.StiffnessLow),
+                                label = "card_scale"
+                            )
 
                             Card(
                                 colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                    containerColor = if (isCentered) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.98f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+                                    },
+                                    contentColor = if (isCentered) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
                                 ),
                                 border = BorderStroke(
-                                    1.dp,
-                                    if (isAvailable) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                    width = if (isCentered) 2.5.dp else 1.dp,
+                                    color = if (isCentered) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        if (isAvailable) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                    }
                                 ),
                                 modifier = Modifier
                                     .width(280.dp)
+                                    .graphicsLayer {
+                                        scaleX = scaleAmount
+                                        scaleY = scaleAmount
+                                    }
                                     .clickable {
                                         selectedStation = station
-                                        coroutineScope.launch {
-                                            cameraPositionState.animate(
-                                                CameraUpdateFactory.newLatLngZoom(
-                                                    LatLng(station.latitude, station.longitude),
-                                                    14f
+                                        if (isGmsAvailable) {
+                                            coroutineScope.launch {
+                                                cameraPositionState.animate(
+                                                    CameraUpdateFactory.newLatLngZoom(
+                                                        LatLng(station.latitude, station.longitude),
+                                                        14f
+                                                    )
                                                 )
-                                            )
+                                            }
                                         }
                                     }
                                     .testTag("map_chip_${station.id}"),
@@ -2183,7 +2287,8 @@ fun MockInteractiveMapCanvas(
     driverLocation: LatLng?,
     bookings: List<ChargingBooking>,
     stationIntents: Map<String, Set<String>>,
-    onMapClick: () -> Unit
+    onMapClick: () -> Unit,
+    focusedStation: ChargingStation? = null
 ) {
     var zoomLevel by remember { mutableStateOf(1.0f) }
     var offsetX by remember { mutableStateOf(0f) }
@@ -2191,6 +2296,16 @@ fun MockInteractiveMapCanvas(
 
     val centerLat = 18.5204
     val centerLng = 73.8567
+
+    // Auto-center on the focused/centered station or selected station if it changes
+    LaunchedEffect(focusedStation, zoomLevel) {
+        val targetStation = focusedStation ?: selectedStation
+        if (targetStation != null) {
+            val scale = 14000f * zoomLevel
+            offsetX = -(targetStation.longitude - centerLng).toFloat() * scale
+            offsetY = (targetStation.latitude - centerLat).toFloat() * scale
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier

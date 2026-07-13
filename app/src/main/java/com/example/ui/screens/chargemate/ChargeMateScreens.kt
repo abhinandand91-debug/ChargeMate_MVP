@@ -28,6 +28,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Bitmap
 import android.net.Uri
 import java.io.File
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.camera.core.Preview
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageProxy
+import com.google.accompanist.permissions.isGranted
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +43,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -222,6 +230,139 @@ fun FloatingThumbsUpAnimation(
 // 0. SERVER AUTHENTICATION LOGIN SCREEN (REQUIRED FOR SECURE SERVER AUTH ONLY)
 // ==========================================
 @Composable
+fun PlugsPointLogo(modifier: Modifier = Modifier) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier
+    ) {
+        // Logo Container (light teal/cyan rounded square)
+        Box(
+            modifier = Modifier
+                .size(130.dp)
+                .background(Color(0xFFE8FCF7), shape = RoundedCornerShape(28.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            // Dark teal circle inside
+            Box(
+                modifier = Modifier
+                    .size(94.dp)
+                    .background(Color(0xFF00C49F), shape = CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                // White Plug Icon with a lightning bolt cutout
+                androidx.compose.foundation.Canvas(modifier = Modifier.size(56.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    
+                    // 1. Two prongs on top
+                    val prongWidth = w * 0.12f
+                    val prongHeight = h * 0.22f
+                    val prong1Left = w * 0.32f
+                    val prong2Left = w * 0.56f
+                    
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = androidx.compose.ui.geometry.Offset(prong1Left, h * 0.1f),
+                        size = androidx.compose.ui.geometry.Size(prongWidth, prongHeight),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
+                    )
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = androidx.compose.ui.geometry.Offset(prong2Left, h * 0.1f),
+                        size = androidx.compose.ui.geometry.Size(prongWidth, prongHeight),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
+                    )
+                    
+                    // 2. Main plug body: rounded rectangle below the prongs
+                    val bodyWidth = w * 0.44f
+                    val bodyHeight = h * 0.38f
+                    val bodyLeft = w * 0.28f
+                    val bodyTop = h * 0.28f
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = androidx.compose.ui.geometry.Offset(bodyLeft, bodyTop),
+                        size = androidx.compose.ui.geometry.Size(bodyWidth, bodyHeight),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f, 12f)
+                    )
+                    
+                    // 3. Lightning bolt in the center (drawn in teal/green color #00C49F)
+                    val boltPath = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w * 0.52f, h * 0.34f)
+                        lineTo(w * 0.42f, h * 0.48f)
+                        lineTo(w * 0.49f, h * 0.48f)
+                        lineTo(w * 0.46f, h * 0.60f)
+                        lineTo(w * 0.58f, h * 0.44f)
+                        lineTo(w * 0.51f, h * 0.44f)
+                        close()
+                    }
+                    drawPath(path = boltPath, color = Color(0xFF00C49F))
+                    
+                    // 4. Cable coming out of the bottom
+                    val cableWidth = w * 0.12f
+                    val cableHeight = h * 0.22f
+                    val cableLeft = w * 0.44f
+                    val cableTop = h * 0.64f
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = androidx.compose.ui.geometry.Offset(cableLeft, cableTop),
+                        size = androidx.compose.ui.geometry.Size(cableWidth, cableHeight),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
+                    )
+                }
+            }
+        }
+        
+        // Brand Texts: Plugs.Point
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "Plugs",
+                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+                color = Color(0xFF00C49F)
+            )
+            // Glowing green/teal dot
+            Box(
+                modifier = Modifier
+                    .padding(bottom = 8.dp, start = 2.dp, end = 2.dp)
+                    .size(8.dp)
+                    .background(Color(0xFF00C49F), shape = CircleShape)
+            )
+            Text(
+                text = "Point",
+                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light),
+                color = Color(0xFF00C49F)
+            )
+        }
+        
+        // Subtitle: CHARGE SMARTER and horizontal line
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "CHARGE SMARTER",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                ),
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+            
+            // Brand line
+            Box(
+                modifier = Modifier
+                    .width(160.dp)
+                    .height(3.dp)
+                    .background(Color(0xFF00C49F), shape = RoundedCornerShape(1.5.dp))
+            )
+        }
+    }
+}
+
+@Composable
 fun LoginScreen(
     viewModel: ChargeMateViewModel,
     onNavigateToDriver: () -> Unit,
@@ -259,74 +400,8 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            // High-fidelity App Logo with glowing double-layer shadow
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(vertical = 8.dp)
-            ) {
-                // outer glow
-                Box(
-                    modifier = Modifier
-                        .size(90.dp)
-                        .background(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                                    Color.Transparent
-                                )
-                            ),
-                            shape = CircleShape
-                        )
-                )
-                // inner container
-                Box(
-                    modifier = Modifier
-                        .size(76.dp)
-                        .background(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                                )
-                            ),
-                            shape = RoundedCornerShape(20.dp)
-                        )
-                        .border(
-                            1.5.dp, 
-                            MaterialTheme.colorScheme.primaryContainer, 
-                            shape = RoundedCornerShape(20.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Bolt,
-                        contentDescription = "ChargeMate Logo",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(44.dp)
-                    )
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "Welcome to ChargeMate",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center
-                )
-
-                Text(
-                    text = "Community Socket & BYOC Charging Network",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center
-                )
-            }
+            // High-fidelity Plugs.Point Logo & Brand Title
+            PlugsPointLogo()
 
             // Community Socket-Sharing Spotlight Banner
             Card(
@@ -1387,6 +1462,7 @@ fun DriverHomeScreen(
 // ==========================================
 // 3. QR SCANNER PLACEHOLDER SCREEN
 // ==========================================
+@OptIn(com.google.accompanist.permissions.ExperimentalPermissionsApi::class)
 @Composable
 fun QRScannerPlaceholderScreen(
     viewModel: ChargeMateViewModel,
@@ -1395,14 +1471,110 @@ fun QRScannerPlaceholderScreen(
 ) {
     val stations by viewModel.stations.collectAsState()
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = LocalContext.current
+
     var busyStationWarningName by remember { mutableStateOf<String?>(null) }
     var isValidating by remember { mutableStateOf(false) }
     var validationErrorMessage by remember { mutableStateOf<String?>(null) }
 
+    // Unified helper for processing scanned or loaded station IDs
+    fun processScannedStationId(scannedId: String) {
+        val station = stations.find { it.id == scannedId }
+        if (station == null) {
+            validationErrorMessage = "Unregistered QR Code: The scanned QR code does not match any registered ChargeMate IoT connectors."
+            return
+        }
+        
+        isValidating = true
+        coroutineScope.launch {
+            val currentDriverId = viewModel.driverId.value
+            val myActiveHold = viewModel.bookings.value.find { b ->
+                b.stationId == station.id && b.driverId == currentDriverId && b.bookingStatus == "HOLD"
+            }
+            val anyOtherHold = viewModel.bookings.value.find { b ->
+                b.stationId != station.id && b.driverId == currentDriverId && b.bookingStatus == "HOLD"
+            }
+            val response = viewModel.activeRepository.validateQRCode(station.id, viewModel.driverId.value)
+            isValidating = false
+            if (anyOtherHold != null) {
+                val otherStation = viewModel.repository.getStationById(anyOtherHold.stationId)
+                val otherName = otherStation?.stationName ?: "another station"
+                validationErrorMessage = "You currently have an active 15-minute reservation hold on \"$otherName\". Please scan that station's QR code, or cancel its hold before scanning a different station."
+            } else if (response == null) {
+                validationErrorMessage = "Unregistered QR Code: The scanned QR code does not match any registered ChargeMate IoT connectors."
+            } else if (!response.isAvailable && myActiveHold == null) {
+                busyStationWarningName = response.stationName
+            } else {
+                onStationScanned(station.id)
+            }
+        }
+    }
+
+    // Camera permission state using Accompanist
+    val cameraPermissionState = com.google.accompanist.permissions.rememberPermissionState(
+        permission = android.Manifest.permission.CAMERA
+    )
+
+    // Image Picker launcher for loading local image QR codes
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            isValidating = true
+            coroutineScope.launch {
+                try {
+                    val bitmap = if (android.os.Build.VERSION.SDK_INT < 28) {
+                        @Suppress("DEPRECATION")
+                        android.provider.MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+                    } else {
+                        val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+                        android.graphics.ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                            decoder.isMutableRequired = true
+                        }
+                    }
+                    
+                    val inputImage = com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap, 0)
+                    val scanner = com.google.mlkit.vision.barcode.BarcodeScanning.getClient()
+                    scanner.process(inputImage)
+                        .addOnSuccessListener { barcodes ->
+                            var detected = false
+                            for (barcode in barcodes) {
+                                val rawValue = barcode.rawValue
+                                if (rawValue != null) {
+                                    val stationId = if (rawValue.startsWith("chargemate://station/")) {
+                                        rawValue.substringAfter("chargemate://station/")
+                                    } else {
+                                        rawValue
+                                    }
+                                    val stationExists = stations.any { it.id == stationId }
+                                    if (stationExists) {
+                                        detected = true
+                                        processScannedStationId(stationId)
+                                        break
+                                    }
+                                }
+                            }
+                            if (!detected) {
+                                isValidating = false
+                                Toast.makeText(context, "No valid ChargeMate QR Code found in selected image.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        .addOnFailureListener { e ->
+                            isValidating = false
+                            Toast.makeText(context, "Failed to parse image: ${e.message}", Toast.LENGTH_SHORT).show()
+                        }
+                } catch (e: Exception) {
+                    isValidating = false
+                    Toast.makeText(context, "Error loading image: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     val infiniteTransition = rememberInfiniteTransition(label = "scanner")
     val translationY by infiniteTransition.animateFloat(
         initialValue = 0f,
-        targetValue = 280f,
+        targetValue = 240f,
         animationSpec = infiniteRepeatable(
             animation = tween(2000, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
@@ -1544,33 +1716,86 @@ fun QRScannerPlaceholderScreen(
                 )
             }
 
-            // Animated Scanner Viewfinder
+            // Real Camera feed or Viewfinder
             Box(
                 modifier = Modifier
                     .size(240.dp)
-                    .border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp)),
-                contentAlignment = Alignment.TopCenter
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp))
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center
             ) {
+                if (cameraPermissionState.status.isGranted) {
+                    CameraPreview(
+                        modifier = Modifier.fillMaxSize(),
+                        onQRCodeDetected = { rawValue ->
+                            val stationId = rawValue.substringAfter("chargemate://station/")
+                            processScannedStationId(stationId)
+                        }
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoCamera,
+                            contentDescription = "No Permission",
+                            tint = Color.Gray,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Camera Permission Required",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { cameraPermissionState.launchPermissionRequest() },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            ),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("Grant Permission", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                // Laser scan animated beam line
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
-                        .offset(y = translationY.dp)
+                        .offset(y = (translationY - 120).dp)
                         .background(Color.Green)
-                )
-
-                Icon(
-                    imageVector = Icons.Default.QrCodeScanner,
-                    contentDescription = "Simulated QR Code",
-                    tint = Color.White.copy(alpha = 0.25f),
-                    modifier = Modifier
-                        .size(130.dp)
-                        .align(Alignment.Center)
                 )
             }
 
+            // Options for scanning / loading
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Button(
+                    onClick = { imagePickerLauncher.launch("image/*") },
+                    modifier = Modifier.weight(1.5f).testTag("load_qr_image_button"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(imageVector = Icons.Default.Photo, contentDescription = "Gallery", modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Load from Gallery", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
             Text(
-                text = "Point camera at any ChargeMate QR code pasted on the physical connector.",
+                text = "Point camera at station QR or load QR image from your local device storage.",
                 color = Color.LightGray,
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodySmall,
@@ -1624,29 +1849,7 @@ fun QRScannerPlaceholderScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable(enabled = !isValidating) {
-                                            isValidating = true
-                                            coroutineScope.launch {
-                                                val currentDriverId = viewModel.driverId.value
-                                                val myActiveHold = viewModel.bookings.value.find { b ->
-                                                    b.stationId == station.id && b.driverId == currentDriverId && b.bookingStatus == "HOLD"
-                                                }
-                                                val anyOtherHold = viewModel.bookings.value.find { b ->
-                                                    b.stationId != station.id && b.driverId == currentDriverId && b.bookingStatus == "HOLD"
-                                                }
-                                                val response = viewModel.activeRepository.validateQRCode(station.id, viewModel.driverId.value)
-                                                isValidating = false
-                                                if (anyOtherHold != null) {
-                                                    val otherStation = viewModel.repository.getStationById(anyOtherHold.stationId)
-                                                    val otherName = otherStation?.stationName ?: "another station"
-                                                    validationErrorMessage = "You currently have an active 15-minute reservation hold on \"$otherName\". Please scan that station's QR code, or cancel its hold before scanning a different station."
-                                                } else if (response == null) {
-                                                    validationErrorMessage = "Unregistered QR Code: The scanned QR code does not match any registered ChargeMate IoT connectors."
-                                                } else if (!response.isAvailable && myActiveHold == null) {
-                                                    busyStationWarningName = response.stationName
-                                                } else {
-                                                    onStationScanned(station.id)
-                                                }
-                                            }
+                                            processScannedStationId(station.id)
                                         }
                                         .testTag("scan_simulate_${station.id}"),
                                     colors = CardDefaults.cardColors(
@@ -1704,6 +1907,96 @@ fun QRScannerPlaceholderScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+// CameraPreview Helper Composable with CameraX & ML Kit
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
+@Composable
+fun CameraPreview(
+    modifier: Modifier = Modifier,
+    onQRCodeDetected: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
+
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { ctx ->
+            val previewView = PreviewView(ctx).apply {
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+            }
+
+            cameraProviderFuture.addListener({
+                val cameraProvider = cameraProviderFuture.get()
+                val preview = androidx.camera.core.Preview.Builder().build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
+
+                val imageAnalysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                    .also {
+                        it.setAnalyzer(
+                            java.util.concurrent.Executors.newSingleThreadExecutor(),
+                            QRCodeAnalyzer { qrCode ->
+                                onQRCodeDetected(qrCode)
+                            }
+                        )
+                    }
+
+                val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+
+                try {
+                    cameraProvider.unbindAll()
+                    cameraProvider.bindToLifecycle(
+                        lifecycleOwner,
+                        cameraSelector,
+                        preview,
+                        imageAnalysis
+                    )
+                } catch (exc: Exception) {
+                    android.util.Log.e("CameraPreview", "Use case binding failed", exc)
+                }
+            }, androidx.core.content.ContextCompat.getMainExecutor(context))
+
+            previewView
+        },
+        modifier = modifier
+    )
+}
+
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
+class QRCodeAnalyzer(
+    private val onQRCodeDetected: (String) -> Unit
+) : ImageAnalysis.Analyzer {
+    private val scanner = com.google.mlkit.vision.barcode.BarcodeScanning.getClient()
+    private var isScanning = true
+
+    override fun analyze(imageProxy: ImageProxy) {
+        val mediaImage = imageProxy.image
+        if (mediaImage != null && isScanning) {
+            val image = com.google.mlkit.vision.common.InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+            scanner.process(image)
+                .addOnSuccessListener { barcodes ->
+                    for (barcode in barcodes) {
+                        val rawValue = barcode.rawValue
+                        if (rawValue != null && rawValue.startsWith("chargemate://station/")) {
+                            isScanning = false
+                            onQRCodeDetected(rawValue)
+                            break
+                        }
+                    }
+                }
+                .addOnFailureListener {
+                    // Fail silently
+                }
+                .addOnCompleteListener {
+                    imageProxy.close()
+                }
+        } else {
+            imageProxy.close()
         }
     }
 }
@@ -4141,6 +4434,33 @@ fun HostStationListScreen(
                         textAlign = TextAlign.Center
                     )
 
+                    Button(
+                        onClick = {
+                            try {
+                                val qrBitmap = generateQRCodeBitmap("chargemate://station/${station.id}", 512)
+                                val savedUri = saveBitmapToStorage(context, qrBitmap, "ChargeMate_${station.stationName.replace(" ", "_")}_QR")
+                                if (savedUri != null) {
+                                    Toast.makeText(context, "QR Code saved to Pictures/ChargeMate!", Toast.LENGTH_LONG).show()
+                                } else {
+                                    Toast.makeText(context, "Failed to save QR Code to storage.", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("save_qr_button"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Icon(imageVector = Icons.Default.Save, contentDescription = "Save", modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Save QR Code to Local Storage", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4481,7 +4801,7 @@ fun HostStationListScreen(
 }
 
 // ==========================================
-// DYNAMIC HIGH-FIDELITY QR CODE CANVAS
+// DYNAMIC HIGH-FIDELITY QR CODE CANVAS (ZXing Real QR Renderer)
 // ==========================================
 @Composable
 fun QRCodeCanvas(
@@ -4489,63 +4809,86 @@ fun QRCodeCanvas(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    androidx.compose.foundation.Canvas(modifier = modifier) {
-        val sizePx = size.minDimension
-        val numModules = 21 // 21x21 grid for QR Code Version 1
-        val moduleSize = sizePx / numModules
-
-        // Draw position detection patterns (three corners)
-        fun drawFinderPattern(offsetX: Float, offsetY: Float) {
-            // Outer 7x7 square
-            drawRect(
-                color = color,
-                topLeft = androidx.compose.ui.geometry.Offset(offsetX, offsetY),
-                size = androidx.compose.ui.geometry.Size(moduleSize * 7, moduleSize * 7)
-            )
-            // Inner 5x5 hollow square (draw white background to clear center)
-            drawRect(
-                color = Color.White,
-                topLeft = androidx.compose.ui.geometry.Offset(offsetX + moduleSize, offsetY + moduleSize),
-                size = androidx.compose.ui.geometry.Size(moduleSize * 5, moduleSize * 5)
-            )
-            // Center 3x3 solid square
-            drawRect(
-                color = color,
-                topLeft = androidx.compose.ui.geometry.Offset(offsetX + moduleSize * 2, offsetY + moduleSize * 2),
-                size = androidx.compose.ui.geometry.Size(moduleSize * 3, moduleSize * 3)
-            )
+    val qrCodeBitmap = remember(content) {
+        try {
+            generateQRCodeBitmap(content, 256)
+        } catch (e: Exception) {
+            null
         }
+    }
 
-        // Top-Left Finder
-        drawFinderPattern(0f, 0f)
-        // Top-Right Finder
-        drawFinderPattern(moduleSize * (numModules - 7), 0f)
-        // Bottom-Left Finder
-        drawFinderPattern(0f, moduleSize * (numModules - 7))
+    if (qrCodeBitmap != null) {
+        androidx.compose.foundation.Image(
+            bitmap = qrCodeBitmap.asImageBitmap(),
+            contentDescription = "Real QR Code",
+            modifier = modifier
+        )
+    } else {
+        Box(
+            modifier = modifier,
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Error generating QR", style = MaterialTheme.typography.bodySmall, color = color)
+        }
+    }
+}
 
-        // Draw deterministic random data modules based on hash of the content string
-        val seed = content.hashCode()
-        val random = java.util.Random(seed.toLong())
-
-        for (row in 0 until numModules) {
-            for (col in 0 until numModules) {
-                // Skip finder pattern zones
-                val inTopLeft = row < 8 && col < 8
-                val inTopRight = row < 8 && col >= numModules - 8
-                val inBottomLeft = row >= numModules - 8 && col < 8
-                if (inTopLeft || inTopRight || inBottomLeft) continue
-
-                // 50% chance of drawing a square module
-                if (random.nextBoolean()) {
-                    drawRect(
-                        color = color,
-                        topLeft = androidx.compose.ui.geometry.Offset(col * moduleSize, row * moduleSize),
-                        size = androidx.compose.ui.geometry.Size(moduleSize, moduleSize)
-                    )
-                }
+// Helper utility to generate real Bitmap from content string using ZXing
+fun generateQRCodeBitmap(content: String, size: Int): Bitmap {
+    val writer = com.google.zxing.qrcode.QRCodeWriter()
+    val hints = java.util.HashMap<com.google.zxing.EncodeHintType, Any>()
+    hints[com.google.zxing.EncodeHintType.CHARACTER_SET] = "UTF-8"
+    hints[com.google.zxing.EncodeHintType.MARGIN] = 1
+    
+    val bitMatrix = writer.encode(content, com.google.zxing.BarcodeFormat.QR_CODE, size, size, hints)
+    val width = bitMatrix.width
+    val height = bitMatrix.height
+    val pixels = IntArray(width * height)
+    for (y in 0 until height) {
+        val offset = y * width
+        for (x in 0 until width) {
+            pixels[offset + x] = if (bitMatrix.get(x, y)) {
+                android.graphics.Color.BLACK
+            } else {
+                android.graphics.Color.WHITE
             }
         }
     }
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+    return bitmap
+}
+
+// Helper utility to save generated Bitmap to local gallery storage
+fun saveBitmapToStorage(context: android.content.Context, bitmap: Bitmap, fileName: String): android.net.Uri? {
+    val contentValues = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "$fileName.png")
+        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/png")
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/ChargeMate")
+            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+    }
+    
+    val resolver = context.contentResolver
+    val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+    
+    if (uri != null) {
+        try {
+            resolver.openOutputStream(uri)?.use { outputStream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                contentValues.clear()
+                contentValues.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, contentValues, null, null)
+            }
+            return uri
+        } catch (e: java.lang.Exception) {
+            android.util.Log.e("QRUtils", "Failed to save bitmap to storage", e)
+        }
+    }
+    return null
 }
 
 // ==========================================

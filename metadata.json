@@ -1,5 +1,5 @@
 {
-  "name": "ChargeMate",
+  "name": "Plugs.Point",
   "description": "An EV charging peer-to-peer sharing network connecting drivers with residential and commercial charger hosts.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
