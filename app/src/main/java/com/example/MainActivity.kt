@@ -1,5 +1,7 @@
 package com.example
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,6 +40,7 @@ sealed class ChargeMateRoute(val route: String) {
     }
     
     object HostHome : ChargeMateRoute("host_home")
+    object HostLiveSession : ChargeMateRoute("host_live_session")
     object AddStation : ChargeMateRoute("add_station_form")
     object HostStationList : ChargeMateRoute("host_station_list")
     object StationMap : ChargeMateRoute("station_map")
@@ -46,6 +49,7 @@ sealed class ChargeMateRoute(val route: String) {
         fun createRoute(stationId: String) = "station_plug_control/$stationId"
     }
 }
+
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +68,24 @@ fun ChargeMateApp() {
     val navController = rememberNavController()
     val chargeMateViewModel: ChargeMateViewModel = viewModel()
     val context = androidx.compose.ui.platform.LocalContext.current
+    
+    // Request permissions on launch
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> }
+    
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val permissions = mutableListOf(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            android.Manifest.permission.CAMERA
+        )
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        permissionLauncher.launch(permissions.toTypedArray())
+    }
+
     val sharedPrefs = androidx.compose.runtime.remember(context) {
         context.getSharedPreferences("chargemate_prefs", android.content.Context.MODE_PRIVATE)
     }
@@ -130,22 +152,19 @@ fun ChargeMateApp() {
 
         // 2. Driver Home Screen (Peer Charger Map - Default Dashboard)
         composable(ChargeMateRoute.DriverHome.route) {
-            StationMapScreen(
+            DriverDashboardScreen(
                 viewModel = chargeMateViewModel,
-                onSelectStation = { stationId ->
+                onNavigateToScanner = {
+                    navController.navigate(ChargeMateRoute.QRScanner.route)
+                },
+                onNavigateToStationDetails = { stationId ->
                     navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId))
                 },
-                onBack = {
+                onLogout = {
                     chargeMateViewModel.logout()
                     navController.navigate(ChargeMateRoute.Login.route) {
                         popUpTo(0) { inclusive = true }
                     }
-                },
-                onNavigateToScanner = {
-                    navController.navigate(ChargeMateRoute.QRScanner.route)
-                },
-                onNavigateToList = {
-                    navController.navigate(ChargeMateRoute.StationMap.route)
                 }
             )
         }
@@ -256,6 +275,9 @@ fun ChargeMateApp() {
                 onNavigateToAddStation = {
                     navController.navigate(ChargeMateRoute.AddStation.route)
                 },
+                onNavigateToLiveSession = {
+                    navController.navigate(ChargeMateRoute.HostLiveSession.route)
+                },
                 onNavigateToStationList = {
                     navController.navigate(ChargeMateRoute.HostStationList.route)
                 },
@@ -288,6 +310,12 @@ fun ChargeMateApp() {
         }
 
         // 9. Host Charging Station List Screen (Manage prices)
+        composable(ChargeMateRoute.HostLiveSession.route) {
+            com.example.ui.screens.chargemate.HostLiveSessionScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
         composable(ChargeMateRoute.HostStationList.route) {
             HostStationListScreen(
                 viewModel = chargeMateViewModel,

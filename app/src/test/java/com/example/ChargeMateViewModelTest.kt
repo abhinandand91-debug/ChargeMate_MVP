@@ -17,6 +17,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import androidx.test.core.app.ApplicationProvider
+import android.app.Application
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -29,7 +31,8 @@ class ChargeMateViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        viewModel = ChargeMateViewModel()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        viewModel = ChargeMateViewModel(app)
     }
 
     @After

@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.data.model.chargemate.QueueEntry
 import com.example.data.model.chargemate.ChargingStation
 import com.example.data.model.chargemate.ChargingBooking
 import com.example.data.model.chargemate.EVModel
@@ -17,7 +18,9 @@ class DummyChargingRepository : ChargingRepository {
 
     companion object {
         val instance: ChargingRepository = DummyChargingRepository()
-    }
+    
+
+}
 
     // In-memory list of charging stations — starting empty to remove default set data
     private val _stations = MutableStateFlow<List<ChargingStation>>(emptyList())
@@ -428,6 +431,18 @@ class DummyChargingRepository : ChargingRepository {
         _stations.value = currentList
     }
 
+    override suspend fun getNearbyChargers(lat: Double, lng: Double, radius: Double?): List<ChargingStation> {
+        // Dummy implementation just returns all available stations as if they are nearby
+        return _stations.value.filter { it.isAvailable }.mapIndexed { index, station ->
+            station.copy(
+                distance = (index + 1) * 2.0,
+                matchScore = 100.0 - (index * 10),
+                reasonBadge = if (index == 0) "Top Pick" else "Good option",
+                predictedAvailability = if (index % 2 == 0) "likely_free" else "usually_busy"
+            )
+        }
+    }
+
     override suspend fun seedServerData(isHost: Boolean) {
         if (com.example.BuildConfig.DEBUG) {
             val baseList = listOf(
@@ -479,4 +494,9 @@ class DummyChargingRepository : ChargingRepository {
             _stations.value = synchronized(customStations) { customStations.toList() }
         }
     }
+
+    override suspend fun joinQueue(stationId: String, driverId: String, estimatedArrival: Long): Int? = 1
+    override suspend fun leaveQueue(stationId: String, driverId: String): Boolean = true
+    override suspend fun updateQueueEta(stationId: String, driverId: String, estimatedArrival: Long): Int? = 1
+    override suspend fun getQueueState(stationId: String): List<com.example.data.model.chargemate.QueueEntry> = emptyList()
 }

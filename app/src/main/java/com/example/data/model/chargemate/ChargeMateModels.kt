@@ -33,8 +33,20 @@ data class Driver(
 )
 
 /**
+ * MatchDetails model for smart ranking
+ */
+@JsonClass(generateAdapter = true)
+data class MatchDetails(
+    val distanceScore: Double,
+    val ratingScore: Double,
+    val priceScore: Double,
+    val reliabilityScore: Double
+)
+
+/**
  * ChargingStation data model representing an EV charging location.
  */
+@JsonClass(generateAdapter = true)
 data class ChargingStation(
     val id: String,
     val hostId: String,
@@ -46,7 +58,12 @@ data class ChargingStation(
     val powerKw: Double = 11.0,
     val latitude: Double = 18.5204,
     val longitude: Double = 73.8567,
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    val distance: Double? = null,
+    val matchScore: Double? = null,
+    val matchDetails: MatchDetails? = null,
+    val reasonBadge: String? = null,
+    val predictedAvailability: String? = null
 )
 
 /**
@@ -111,4 +128,25 @@ data class EVProfile(
     val connectors: List<String>,
     val maxACPowerKw: Double,
     val maxDCPowerKw: Double
+)
+
+@JsonClass(generateAdapter = true)
+data class QueueRequest(
+    val estimatedArrival: Long
+)
+
+@JsonClass(generateAdapter = true)
+data class QueueResponse(
+    val success: Boolean,
+    val position: Int? = null,
+    val error: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class QueueEntry(
+    val driverId: String,
+    val requestedAt: Long,
+    val estimatedArrival: Long,
+    val bumpCount: Int,
+    val locked: Boolean
 )

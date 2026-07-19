@@ -11,9 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
-    primary = EnergyTeal80,
-    secondary = ElectricSlate80,
-    tertiary = EnergyOrange80,
+    primary = Blue80,
+    secondary = Slate80,
+    tertiary = Navy80,
     background = BackgroundDark,
     surface = SurfaceDark,
     onPrimary = SurfaceDark,
@@ -22,9 +22,9 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = EnergyTeal40,
-    secondary = ElectricSlate40,
-    tertiary = EnergyOrange40,
+    primary = Blue40,
+    secondary = Slate40,
+    tertiary = Navy40,
     background = BackgroundLight,
     surface = SurfaceLight,
     onPrimary = SurfaceLight,
@@ -34,7 +34,7 @@ private val LightColorScheme = lightColorScheme(
 
 @Composable
 fun MyApplicationTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false, // Force light mode as requested
     // Allow users to force certain themes
     dynamicColor: Boolean = false, // Set to false to prioritize our custom Energetic EV brand colors!
     content: @Composable () -> Unit

@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,7 +79,8 @@ fun StationMapScreen(
     onSelectStation: (String) -> Unit,
     onBack: () -> Unit,
     onNavigateToScanner: (() -> Unit)? = null,
-    onNavigateToList: (() -> Unit)? = null
+    onNavigateToList: (() -> Unit)? = null,
+    initialSelectedStationId: String? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -91,7 +93,9 @@ fun StationMapScreen(
             false
         }
     }
-    val stations by viewModel.stations.collectAsState()
+    val rawStations by viewModel.stations.collectAsState()
+    val rankedStations by viewModel.rankedStations.collectAsState()
+    val stations = if (rankedStations.isNotEmpty()) rankedStations else rawStations
     val bookings by viewModel.bookings.collectAsState()
     val currentDriverId by viewModel.driverId.collectAsState()
     val showOnlyCompatible by viewModel.showOnlyCompatible.collectAsState()
@@ -106,6 +110,7 @@ fun StationMapScreen(
 
     LaunchedEffect(Unit) {
         viewModel.loadEVData()
+        viewModel.fetchRankedStations(18.5204, 73.8567, 50.0)
     }
 
     val filteredStations = remember(stations, showOnlyCompatible, selectedEvProfile, carryingOwnCharger) {
@@ -196,6 +201,12 @@ fun StationMapScreen(
 
     // Selected Station State
     var selectedStation by remember { mutableStateOf<ChargingStation?>(null) }
+    
+    LaunchedEffect(initialSelectedStationId, filteredStations) {
+        if (initialSelectedStationId != null && selectedStation == null) {
+            selectedStation = filteredStations.find { it.id == initialSelectedStationId }
+        }
+    }
     var routeDetails by remember { mutableStateOf<RouteDetails?>(null) }
     var isLoadingRoute by remember { mutableStateOf(false) }
 
@@ -337,7 +348,7 @@ fun StationMapScreen(
                                 }
                                 bitmapDescriptorFromVector(context, resId)
                                     ?: BitmapDescriptorFactory.defaultMarker(
-                                        if (isAvailable) BitmapDescriptorFactory.HUE_GREEN 
+                                        if (isAvailable) BitmapDescriptorFactory.HUE_AZURE 
                                         else BitmapDescriptorFactory.HUE_RED
                                     )
                             } catch (e: Throwable) {
@@ -371,7 +382,7 @@ fun StationMapScreen(
                 routeDetails?.let { details ->
                     Polyline(
                         points = details.polylinePoints,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = Color(0xFF0F2650),
                         width = 12f
                     )
                 }
@@ -398,7 +409,7 @@ fun StationMapScreen(
                 .align(Alignment.TopCenter)
         ) {
             // Overlay: Header with back button and quick actions
-            Row(
+            if (false) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
@@ -440,7 +451,7 @@ fun StationMapScreen(
                             text = "Peer Charger Map",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = Color(0xFF0F2650),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -458,7 +469,7 @@ fun StationMapScreen(
                         Icon(
                             imageVector = Icons.Default.QrCodeScanner,
                             contentDescription = "Scan QR",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            tint = Color(0xFF1565C0)
                         )
                     }
                 }
@@ -480,17 +491,7 @@ fun StationMapScreen(
                 }
             }
 
-            // EV Filter Control Panel
-            EVFilterControlPanel(
-                showOnlyCompatible = showOnlyCompatible,
-                carryingOwnCharger = carryingOwnCharger,
-                selectedProfile = selectedEvProfile,
-                profiles = evProfiles,
-                onToggleCompatible = { viewModel.setShowOnlyCompatible(it) },
-                onToggleCarryingOwnCharger = { viewModel.setCarryingOwnCharger(it) },
-                onSelectProfile = { viewModel.selectEvProfile(it) },
-                onManageProfiles = { showProfilesManager = true }
-            )
+                        
         }
 
         if (showProfilesManager) {
@@ -502,7 +503,7 @@ fun StationMapScreen(
 
         // Custom My Location / Center on Car FAB (High-Fidelity, fully responsive)
         val bottomFabPadding by animateDpAsState(
-            targetValue = if (selectedStation != null) 530.dp else 160.dp,
+            targetValue = if (selectedStation != null) 360.dp else 240.dp,
             animationSpec = spring(stiffness = Spring.StiffnessLow),
             label = "my_location_fab_padding"
         )
@@ -538,11 +539,12 @@ fun StationMapScreen(
                 }
             },
             containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            contentColor = Color(0xFF1565C0),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(bottom = bottomFabPadding, end = 16.dp)
+                .zIndex(1f)
                 .testTag("map_my_location_fab")
         ) {
             Icon(
@@ -550,6 +552,26 @@ fun StationMapScreen(
                 contentDescription = "My Car Location",
                 modifier = Modifier.size(20.dp)
             )
+        }
+
+        if (onNavigateToScanner != null) {
+            FloatingActionButton(
+                onClick = onNavigateToScanner,
+                containerColor = Color(0xFF1955A5), // teal
+                contentColor = Color.White,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = bottomFabPadding + 56.dp, end = 16.dp)
+                    .zIndex(1f)
+                    .testTag("qr_scan_fab")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bolt,
+                    contentDescription = "Scan QR Code",
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
 
         // Overlay: Bottom Slider Sheet for Selected Station OR horizontal list of stations
@@ -571,7 +593,7 @@ fun StationMapScreen(
                 ) {
                     // Straight line distance preview helper text
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f),
+                        color = Color(0xFFF2F4F7).copy(alpha = 0.95f),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
@@ -581,7 +603,7 @@ fun StationMapScreen(
                             text = "Tap a marker or scroll stations below",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color(0xFF6C727F),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
@@ -623,14 +645,14 @@ fun StationMapScreen(
                             Card(
                                 colors = CardDefaults.cardColors(
                                     containerColor = if (isCentered) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.98f)
+                                        Color.White
                                     } else {
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+                                        Color(0xFFF9FBFB).copy(alpha = 0.95f)
                                     },
                                     contentColor = if (isCentered) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                        Color(0xFF0F2650)
                                     } else {
-                                        MaterialTheme.colorScheme.onSurface
+                                        Color(0xFF6C727F)
                                     }
                                 ),
                                 border = BorderStroke(
@@ -693,20 +715,89 @@ fun StationMapScreen(
                                                 imageVector = Icons.Default.Bolt,
                                                 contentDescription = "Bolt",
                                                 tint = if (isAvailable) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant
+                                                else Color(0xFF6C727F)
                                             )
                                         }
                                     }
 
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = station.stationName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = station.stationName,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF0F2650),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (!station.reasonBadge.isNullOrEmpty()) {
+                                                    Surface(
+                                                        color = Color(0xFFF2F4F7),
+                                                        contentColor = Color(0xFF6C727F),
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        modifier = Modifier.padding(top = 2.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = station.reasonBadge ?: "",
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                                if (station.predictedAvailability != null) {
+                                                    val (textStr, colorScheme) = when (station.predictedAvailability) {
+                                                        "likely_free" -> Pair("Likely free", Color(0xFFE3F2FD))
+                                                        "usually_busy" -> Pair("Usually occupied at this time", Color(0xFFFFEBEE))
+                                                        else -> Pair("Might be busy", Color(0xFFF2F4F7))
+                                                    }
+                                                    val onColor = when (station.predictedAvailability) {
+                                                        "likely_free" -> Color(0xFF1565C0)
+                                                        "usually_busy" -> Color(0xFFC62828)
+                                                        else -> Color(0xFF6C727F)
+                                                    }
+                                                    Surface(
+                                                        color = colorScheme,
+                                                        contentColor = onColor,
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        modifier = Modifier.padding(top = 4.dp)
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = androidx.compose.material.icons.Icons.Default.Schedule,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(12.dp).padding(end = 4.dp)
+                                                            )
+                                                            Text(
+                                                                text = textStr,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            val favorites by viewModel.favoriteStationIds.collectAsState()
+                                            IconButton(
+                                                onClick = { viewModel.toggleFavorite(station.id) },
+                                                modifier = Modifier.size(24.dp).testTag("favorite_button_${station.id}")
+                                            ) {
+                                                val isFavorite = favorites.contains(station.id)
+                                                Icon(
+                                                    imageVector = if (isFavorite) androidx.compose.material.icons.Icons.Default.Favorite else androidx.compose.material.icons.Icons.Default.FavoriteBorder,
+                                                    contentDescription = "Favorite",
+                                                    tint = if (isFavorite) androidx.compose.ui.graphics.Color.Red else Color(0xFF6C727F)
+                                                )
+                                            }
+                                        }
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -722,12 +813,12 @@ fun StationMapScreen(
                                             Text(
                                                 text = "•",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = Color(0xFF6C727F)
                                             )
                                             Text(
                                                 text = "₹${station.pricePerKwh}/kWh",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = Color(0xFF6C727F),
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
@@ -861,7 +952,7 @@ fun StationMapScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (isAvailable) successContentColors()
-                                                       else MaterialTheme.colorScheme.onErrorContainer
+                                                       else Color(0xFFC62828)
                                             )
                                         }
                                         Text(
@@ -920,7 +1011,7 @@ fun StationMapScreen(
                                     Text(
                                         text = station.address,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = Color(0xFF6C727F),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -935,13 +1026,13 @@ fun StationMapScreen(
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Close details",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = Color(0xFF6C727F),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
 
-                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            HorizontalDivider(color = Color(0xFFF2F4F7))
 
                             // EV Compatibility Row
                             Row(
@@ -967,7 +1058,7 @@ fun StationMapScreen(
                                             text = "EV COMPATIBILITY",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = Color(0xFF6C727F)
                                         )
                                         val currentProf = selectedEvProfile
                                         Text(
@@ -1005,7 +1096,7 @@ fun StationMapScreen(
                                         text = "How to Start Charging",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        color = Color(0xFF1565C0)
                                     )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1020,7 +1111,7 @@ fun StationMapScreen(
                                         Text(
                                             text = "1. Navigate to the station using GPS",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = Color(0xFF6C727F)
                                         )
                                     }
                                     Row(
@@ -1036,7 +1127,7 @@ fun StationMapScreen(
                                         Text(
                                             text = "2. Arrive and scan printed QR code to unlock connector",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = Color(0xFF6C727F)
                                         )
                                     }
                                 }
@@ -1076,19 +1167,19 @@ fun StationMapScreen(
                                                     text = "Carrying own charging cable/adapter?",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = Color(0xFF6C727F)
                                                 )
                                             }
                                             Text(
                                                 text = "This station is socket-only. If you have your own portable charger/cable with you, you can charge here safely.",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = Color(0xFF6C727F)
                                             )
                                             Button(
                                                 onClick = { viewModel.setCarryingOwnCharger(true) },
                                                 colors = ButtonDefaults.buttonColors(
                                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    contentColor = Color(0xFF1565C0)
                                                 ),
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                                 shape = RoundedCornerShape(8.dp),
@@ -1155,11 +1246,11 @@ fun StationMapScreen(
                                 // Specs
                                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                     Column {
-                                        Text("POWER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("POWER", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6C727F))
                                         Text("${station.powerKw} kW", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                                     }
                                     Column {
-                                        Text("TYPE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("TYPE", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6C727F))
                                         Text(station.chargerType, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -1169,13 +1260,13 @@ fun StationMapScreen(
                                     if (isLoadingRoute) {
                                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                     } else if (routeDetails != null) {
-                                        Text("DRIVING TIME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        Text("DRIVING TIME", style = MaterialTheme.typography.labelSmall, color = Color(0xFF0F2650), fontWeight = FontWeight.Bold)
                                         Text(routeDetails!!.durationText, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
-                                        Text(routeDetails!!.distanceText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(routeDetails!!.distanceText, style = MaterialTheme.typography.labelSmall, color = Color(0xFF6C727F))
                                     } else if (distanceKm != null) {
-                                        Text("EST. DISTANCE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("EST. DISTANCE", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6C727F))
                                         Text("%.1f km".format(distanceKm), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                                        Text("Straight Line", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                                        Text("Straight Line", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6C727F).copy(alpha = 0.5f))
                                     }
                                 }
                             }
@@ -1206,7 +1297,7 @@ fun StationMapScreen(
                                          Text(
                                              text = "No drivers have expressed intent yet. Be the first!",
                                              style = MaterialTheme.typography.bodySmall,
-                                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                                             color = Color(0xFF6C727F)
                                          )
                                      } else {
                                          Column(
@@ -1222,7 +1313,7 @@ fun StationMapScreen(
                                                      Icon(
                                                          imageVector = if (isMe) Icons.Default.Person else Icons.Default.AccountCircle,
                                                          contentDescription = null,
-                                                         tint = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                         tint = if (isMe) MaterialTheme.colorScheme.primary else Color(0xFF6C727F),
                                                          modifier = Modifier.size(16.dp)
                                                      )
                                                      Text(
@@ -1250,12 +1341,60 @@ fun StationMapScreen(
                              }
                             } // Close Scrollable Info Area
 
+                            
+                            androidx.compose.runtime.LaunchedEffect(station.id) {
+                                while (true) {
+                                    viewModel.refreshQueueState(station.id)
+                                    kotlinx.coroutines.delay(5000)
+                                }
+                            }
+                            val queueState by viewModel.activeQueueState.collectAsState()
+                            val myQueueEntry = queueState.find { it.driverId == currentDriverId }
+                            val myQueuePosition = if (myQueueEntry != null) queueState.indexOf(myQueueEntry) + 1 else 0
+                            
                             // 2. Fixed Bottom Actions Area
+
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+
+                                // Queue Position Indicator
+                                if (myQueuePosition > 0) {
+                                    Surface(
+                                        color = Color(0xFFF2F4F7),
+                                        contentColor = Color(0xFF6C727F),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(12.dp)
+                                        ) {
+                                            Icon(imageVector = Icons.Default.Queue, contentDescription = "Queue")
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column {
+                                                Text("You're #${myQueuePosition} in the queue", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                                Text("Estimated arrival locked in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f))
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            viewModel.joinQueue(station.id, System.currentTimeMillis() + 15 * 60000) // 15 min mock ETA
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(40.dp).padding(bottom = 4.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                                    ) {
+                                        Icon(imageVector = Icons.Default.Queue, contentDescription = "Queue", modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Join Smart Queue")
+                                    }
+                                }
+
                                 // Primary "Show Intent" CTA button
+
                                 Button(
                                     onClick = {
                                         val intentsBefore = stationIntents[station.id] ?: emptySet()
@@ -1370,7 +1509,7 @@ fun StationMapScreen(
                             }
                         }
 
-                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         // Direction Indicator HUD
                         Card(
@@ -1402,7 +1541,7 @@ fun StationMapScreen(
                                         text = if (hasArrivedAtStation) "Directly next to physical charger QR code"
                                                else "Estimated remaining time: ${(tripDistanceLeftKm * 2).toInt()} mins",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = Color(0xFF6C727F)
                                     )
                                 }
                             }
@@ -1430,7 +1569,7 @@ fun StationMapScreen(
                             LinearProgressIndicator(
                                 progress = { ((2.5 - tripDistanceLeftKm) / 2.5).toFloat().coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = Color(0xFF0F2650),
                                 trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
                         }
@@ -1446,7 +1585,7 @@ fun StationMapScreen(
                                     modifier = Modifier.weight(1f).testTag("nav_auto_drive_button"),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = if (isAutoDriving) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = if (isAutoDriving) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+                                        contentColor = if (isAutoDriving) Color(0xFFC62828) else Color(0xFF1565C0)
                                     )
                                 ) {
                                     Icon(imageVector = if (isAutoDriving) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
@@ -1628,8 +1767,6 @@ private fun getRemainingOccupiedTimeText(booking: ChargingBooking?): String {
 enum class CompatibilityResult {
     NoProfile, Compatible, CompatibleBYOC, IncompatibleConnector, PowerExceeded
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EVFilterControlPanel(
     showOnlyCompatible: Boolean,
@@ -1643,188 +1780,134 @@ fun EVFilterControlPanel(
 ) {
     var dropdownExpanded by remember { mutableStateOf(false) }
 
-    Surface(
-        tonalElevation = 6.dp,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // EV Profile Selector with Dropdown
-                Box {
-                    InputChip(
-                        selected = selectedProfile != null,
-                        onClick = { dropdownExpanded = true },
-                        label = {
-                            Text(
-                                text = if (selectedProfile != null) {
-                                    "${selectedProfile.brand} ${selectedProfile.model}"
-                                } else {
-                                    "No EV Selected"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        trailingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "Select EV Profile"
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.DirectionsCar,
-                                contentDescription = "EV Car",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        },
-                        colors = InputChipDefaults.inputChipColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f)
-                        ),
-                        modifier = Modifier.testTag("map_ev_profile_chip")
+        // Vehicle Selection
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Vehicle Profile", fontWeight = FontWeight.SemiBold, color = Color(0xFF1E293B))
+            Box {
+                OutlinedButton(
+                    onClick = { dropdownExpanded = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF0F2650))
+                ) {
+                    Icon(Icons.Default.DirectionsCar, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (selectedProfile != null) "${selectedProfile.brand} ${selectedProfile.model}" else "No EV Selected",
+                        modifier = Modifier.weight(1f)
                     )
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                }
 
-                    DropdownMenu(
-                        expanded = dropdownExpanded,
-                        onDismissRequest = { dropdownExpanded = false }
-                    ) {
-                        if (profiles.isEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("No EV profiles saved") },
-                                onClick = {
-                                    dropdownExpanded = false
-                                    onManageProfiles()
-                                }
-                            )
-                        } else {
-                            profiles.forEach { profile ->
-                                DropdownMenuItem(
-                                    text = { Text("${profile.brand} ${profile.model} (${profile.variant})") },
-                                    onClick = {
-                                        onSelectProfile(profile)
-                                        dropdownExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                        Divider()
+                DropdownMenu(
+                    expanded = dropdownExpanded,
+                    onDismissRequest = { dropdownExpanded = false }
+                ) {
+                    if (profiles.isEmpty()) {
                         DropdownMenuItem(
-                            text = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Settings,
-                                        contentDescription = "Manage",
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Manage EV Profiles")
-                                }
-                            },
+                            text = { Text("No EV profiles saved") },
                             onClick = {
                                 dropdownExpanded = false
                                 onManageProfiles()
-                            },
-                            modifier = Modifier.testTag("map_manage_ev_dropdown_item")
+                            }
                         )
-                    }
-                }
-
-                // Show Only Compatible Switch Chip
-                FilterChip(
-                    selected = showOnlyCompatible,
-                    onClick = { onToggleCompatible(!showOnlyCompatible) },
-                    label = {
-                        Text(
-                            text = "Show Compatible Only",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    leadingIcon = if (showOnlyCompatible) {
-                        {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                modifier = Modifier.size(16.dp)
+                    } else {
+                        profiles.forEach { profile ->
+                            DropdownMenuItem(
+                                text = { Text("${profile.brand} ${profile.model} (${profile.variant})") },
+                                onClick = {
+                                    onSelectProfile(profile)
+                                    dropdownExpanded = false
+                                }
                             )
                         }
-                    } else {
-                        null
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier.testTag("map_compatibility_toggle_chip")
-                )
+                    }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Settings, contentDescription = "Manage", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Manage EV Profiles")
+                            }
+                        },
+                        onClick = {
+                            dropdownExpanded = false
+                            onManageProfiles()
+                        }
+                    )
+                }
             }
+        }
 
-            Divider(
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                thickness = 1.dp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        // Filters
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Station Requirements", fontWeight = FontWeight.SemiBold, color = Color(0xFF1E293B))
+            
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F5F9)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().clickable { onToggleCompatible(!showOnlyCompatible) }
             ) {
                 Row(
+                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Power,
-                        contentDescription = "Own Charger Option",
-                        tint = if (carryingOwnCharger) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Carrying portable charger (BYOC Mode)",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (carryingOwnCharger) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Unlocks standard wall sockets & power outlets on map",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Box(modifier = Modifier.size(40.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.EvStation, contentDescription = null, tint = Color(0xFF0F2650))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("Show Compatible Only", fontWeight = FontWeight.Bold, color = Color(0xFF0F2650))
+                            Text("Matches your EV's plug type", style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+                        }
                     }
+                    Switch(
+                        checked = showOnlyCompatible,
+                        onCheckedChange = onToggleCompatible,
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF1955A5), checkedTrackColor = Color(0xFF1955A5).copy(alpha = 0.5f))
+                    )
                 }
-                Switch(
-                    checked = carryingOwnCharger,
-                    onCheckedChange = onToggleCarryingOwnCharger,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    ),
-                    modifier = Modifier.testTag("map_carrying_own_charger_switch")
-                )
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F5F9)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().clickable { onToggleCarryingOwnCharger(!carryingOwnCharger) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Box(modifier = Modifier.size(40.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Power, contentDescription = null, tint = Color(0xFF0F2650))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("Carrying portable charger", fontWeight = FontWeight.Bold, color = Color(0xFF0F2650))
+                            Text("Includes wall sockets (BYOC)", style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+                        }
+                    }
+                    Switch(
+                        checked = carryingOwnCharger,
+                        onCheckedChange = onToggleCarryingOwnCharger,
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF1955A5), checkedTrackColor = Color(0xFF1955A5).copy(alpha = 0.5f))
+                    )
+                }
             }
         }
     }
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EVProfilesManagerDialog(
@@ -1848,6 +1931,9 @@ fun EVProfilesManagerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        titleContentColor = Color(0xFF0F2650),
+        textContentColor = Color(0xFF0F2650),
         modifier = Modifier.fillMaxWidth(0.95f),
         title = {
             Row(
@@ -1889,18 +1975,18 @@ fun EVProfilesManagerDialog(
                                 Icon(
                                     imageVector = Icons.Default.DirectionsCar,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                    tint = Color(0xFF6C727F).copy(alpha = 0.4f),
                                     modifier = Modifier.size(48.dp)
                                 )
                                 Text(
                                     text = "No EV Profiles saved.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color(0xFF6C727F)
                                 )
                                 Text(
                                     text = "Add your EV to filter compatible chargers.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                    color = Color(0xFF6C727F).copy(alpha = 0.7f)
                                 )
                             }
                         }
@@ -1941,18 +2027,18 @@ fun EVProfilesManagerDialog(
                                         Text(
                                             text = "Variant: ${profile.variant}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = Color(0xFF6C727F)
                                         )
                                         Text(
                                             text = "Connectors: ${profile.connectors.joinToString(", ")}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
+                                            color = Color(0xFF0F2650),
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
                                             text = "Max AC: ${profile.maxACPowerKw} kW | Max DC: ${profile.maxDCPowerKw} kW",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = Color(0xFF6C727F)
                                         )
                                     }
                                     
@@ -2019,7 +2105,7 @@ fun EVProfilesManagerDialog(
                         }
                     }
                     
-                    Divider(modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     
                     // Custom specification fields
                     OutlinedTextField(
@@ -2160,9 +2246,9 @@ fun StationCompatibilityBadge(
     if (selectedProfile == null) {
         Surface(
             modifier = modifier,
-            color = MaterialTheme.colorScheme.surfaceVariant,
+            color = Color(0xFFF2F4F7),
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+            border = BorderStroke(1.dp, Color(0xFFE0E0E0))
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2172,13 +2258,13 @@ fun StationCompatibilityBadge(
                 Icon(
                     imageVector = Icons.Default.Info,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = Color(0xFF6C727F),
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = "No EV Selected",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF6C727F),
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -2226,19 +2312,19 @@ fun StationCompatibilityBadge(
         )
         CompatibilityResult.IncompatibleConnector -> Quadruple(
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
-            MaterialTheme.colorScheme.onErrorContainer,
+            Color(0xFFC62828),
             "Incompatible (Connector)",
             Icons.Default.Error
         )
         CompatibilityResult.PowerExceeded -> Quadruple(
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
-            MaterialTheme.colorScheme.onErrorContainer,
+            Color(0xFFC62828),
             "Incompatible (Power Limit)",
             Icons.Default.Warning
         )
         else -> Quadruple(
             MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant,
+            Color(0xFF6C727F),
             "Incompatible",
             Icons.Default.Error
         )
@@ -2350,13 +2436,13 @@ fun MockInteractiveMapCanvas(
             }
 
             drawCircle(
-                color = Color(0xFF00E676).copy(alpha = 0.05f),
+                color = Color(0xFF1955A5).copy(alpha = 0.05f),
                 center = Offset(centerX + offsetX, centerY + offsetY),
                 radius = 300f * zoomLevel,
                 style = Stroke(width = 2f)
             )
             drawCircle(
-                color = Color(0xFF00E676).copy(alpha = 0.02f),
+                color = Color(0xFF1955A5).copy(alpha = 0.02f),
                 center = Offset(centerX + offsetX, centerY + offsetY),
                 radius = 600f * zoomLevel,
                 style = Stroke(width = 2f)
@@ -2371,7 +2457,7 @@ fun MockInteractiveMapCanvas(
 
                 val pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(15f, 15f), 0f)
                 drawLine(
-                    color = Color(0xFF00E676),
+                    color = Color(0xFF1955A5),
                     start = Offset(dX, dY),
                     end = Offset(sX, sY),
                     strokeWidth = 6f,
@@ -2445,14 +2531,14 @@ fun MockInteractiveMapCanvas(
                     modifier = Modifier
                         .size(if (isSelected) 36.dp else 24.dp)
                         .background(
-                            color = if (isAvailable) Color(0xFF00E676).copy(alpha = 0.25f) else Color(0xFFFF5252).copy(alpha = 0.25f),
+                            color = if (isAvailable) Color(0xFF1955A5).copy(alpha = 0.25f) else Color(0xFFFF5252).copy(alpha = 0.25f),
                             shape = CircleShape
                         )
                 )
                 
                 Surface(
                     shape = CircleShape,
-                    color = if (isAvailable) Color(0xFF00E676) else Color(0xFFFF5252),
+                    color = if (isAvailable) Color(0xFF1955A5) else Color(0xFFFF5252),
                     modifier = Modifier.size(16.dp),
                     border = BorderStroke(2.dp, Color.White)
                 ) {}

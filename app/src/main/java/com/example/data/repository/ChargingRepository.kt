@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.data.model.chargemate.QueueEntry
 import com.example.data.model.chargemate.ChargingStation
 import com.example.data.model.chargemate.ChargingBooking
 import com.example.data.model.chargemate.EVModel
@@ -158,7 +159,18 @@ interface ChargingRepository {
     suspend fun toggleIntent(stationId: String, driverId: String): Boolean
 
     /**
+     * Get ranked nearby chargers using smart matching engine
+     */
+    suspend fun getNearbyChargers(lat: Double, lng: Double, radius: Double? = null): List<ChargingStation>
+
+    /**
      * Seed initial mock data representing loaded items from the backend server.
      */
     suspend fun seedServerData(isHost: Boolean = false)
+
+    suspend fun joinQueue(stationId: String, driverId: String, estimatedArrival: Long): Int?
+    suspend fun leaveQueue(stationId: String, driverId: String): Boolean
+    suspend fun updateQueueEta(stationId: String, driverId: String, estimatedArrival: Long): Int?
+    suspend fun getQueueState(stationId: String): List<com.example.data.model.chargemate.QueueEntry>
+
 }

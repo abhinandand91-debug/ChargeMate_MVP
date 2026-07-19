@@ -437,6 +437,46 @@ class ApiChargingRepository : ChargingRepository {
         _stations.value = currentList
     }
 
+    override suspend fun getNearbyChargers(lat: Double, lng: Double, radius: Double?): List<ChargingStation> {
+        return try {
+            val response = NetworkClient.apiService.getNearbyChargers("Bearer $authToken", lat, lng, radius)
+            if (response.isSuccessful && response.body() != null) {
+                response.body()!!.map { apiStation ->
+                    ChargingStation(
+                        id = apiStation.id,
+                        hostId = apiStation.hostId,
+                        stationName = apiStation.stationName,
+                        address = apiStation.address,
+                        pricePerKwh = apiStation.pricePerKwh ?: apiStation.pricePerHour ?: 0.0,
+                        isAvailable = apiStation.isAvailable,
+                        chargerType = apiStation.chargerType ?: "Type 2",
+                        powerKw = apiStation.powerKw ?: 11.0,
+                        latitude = apiStation.latitude ?: lat,
+                        longitude = apiStation.longitude ?: lng,
+                        imageUrl = apiStation.imageUrl,
+                        distance = apiStation.distance,
+                        matchScore = apiStation.matchScore,
+                        matchDetails = apiStation.matchDetails?.let {
+                            com.example.data.model.chargemate.MatchDetails(
+                                distanceScore = it.distanceScore,
+                                ratingScore = it.ratingScore,
+                                priceScore = it.priceScore,
+                                reliabilityScore = it.reliabilityScore
+                            )
+                        },
+                        reasonBadge = apiStation.reasonBadge,
+                        predictedAvailability = apiStation.predictedAvailability
+                    )
+                }
+            } else {
+                emptyList()
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ApiChargingRepository", "getNearbyChargers failed", e)
+            emptyList()
+        }
+    }
+
     override suspend fun seedServerData(isHost: Boolean) {
         android.util.Log.d("ApiChargingRepository", "seedServerData - fetching live data from mock-server (isHost=$isHost)...")
         try {
@@ -566,5 +606,32 @@ class ApiChargingRepository : ChargingRepository {
             android.util.Log.e("ApiChargingRepository", "deleteEVProfile failed", e)
             false
         }
+    }
+
+    override suspend fun joinQueue(stationId: String, driverId: String, estimatedArrival: Long): Int? {
+        return try {
+            val res = NetworkClient.apiService.joinQueue("Bearer $authToken", stationId, com.example.data.model.chargemate.QueueRequest(estimatedArrival))
+            if (res.isSuccessful) res.body()?.position else null
+        } catch (e: Exception) { null }
+    }
+
+    override suspend fun leaveQueue(stationId: String, driverId: String): Boolean {
+        return try {
+            NetworkClient.apiService.leaveQueue("Bearer $authToken", stationId).isSuccessful
+        } catch (e: Exception) { false }
+    }
+
+    override suspend fun updateQueueEta(stationId: String, driverId: String, estimatedArrival: Long): Int? {
+        return try {
+            val res = NetworkClient.apiService.updateQueueEta("Bearer $authToken", stationId, com.example.data.model.chargemate.QueueRequest(estimatedArrival))
+            if (res.isSuccessful) res.body()?.position else null
+        } catch (e: Exception) { null }
+    }
+
+    override suspend fun getQueueState(stationId: String): List<com.example.data.model.chargemate.QueueEntry> {
+        return try {
+            val res = NetworkClient.apiService.getQueueState(stationId)
+            if (res.isSuccessful) res.body() ?: emptyList() else emptyList()
+        } catch (e: Exception) { emptyList() }
     }
 }

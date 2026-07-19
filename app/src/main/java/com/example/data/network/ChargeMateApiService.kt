@@ -91,6 +91,14 @@ data class LoginResponse(
 )
 
 @JsonClass(generateAdapter = true)
+data class ApiMatchDetails(
+    val distanceScore: Double,
+    val ratingScore: Double,
+    val priceScore: Double,
+    val reliabilityScore: Double
+)
+
+@JsonClass(generateAdapter = true)
 data class ApiStation(
     val id: String,
     val hostId: String,
@@ -103,7 +111,12 @@ data class ApiStation(
     val powerKw: Double? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    val distance: Double? = null,
+    val matchScore: Double? = null,
+    val matchDetails: ApiMatchDetails? = null,
+    val reasonBadge: String? = null,
+    val predictedAvailability: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -196,6 +209,14 @@ interface ChargeMateApiService {
     @GET("api/v1/driver/stations")
     suspend fun getStations(
         @Header("Authorization") token: String
+    ): Response<List<ApiStation>>
+
+    @GET("api/v1/chargers/nearby")
+    suspend fun getNearbyChargers(
+        @Header("Authorization") token: String,
+        @Query("lat") lat: Double,
+        @Query("lng") lng: Double,
+        @Query("radius") radius: Double? = null
     ): Response<List<ApiStation>>
 
     @GET("api/v1/host/stations")
@@ -301,4 +322,16 @@ interface ChargeMateApiService {
         @Header("Authorization") token: String,
         @Path("id") profileId: String
     ): Response<Void>
+
+    @POST("api/v1/queue/{stationId}/join")
+    suspend fun joinQueue(@Header("Authorization") auth: String, @Path("stationId") stationId: String, @Body req: com.example.data.model.chargemate.QueueRequest): Response<com.example.data.model.chargemate.QueueResponse>
+
+    @POST("api/v1/queue/{stationId}/leave")
+    suspend fun leaveQueue(@Header("Authorization") auth: String, @Path("stationId") stationId: String): Response<com.example.data.model.chargemate.QueueResponse>
+
+    @PUT("api/v1/queue/{stationId}/eta")
+    suspend fun updateQueueEta(@Header("Authorization") auth: String, @Path("stationId") stationId: String, @Body req: com.example.data.model.chargemate.QueueRequest): Response<com.example.data.model.chargemate.QueueResponse>
+
+    @GET("api/v1/queue/{stationId}")
+    suspend fun getQueueState(@Path("stationId") stationId: String): Response<List<com.example.data.model.chargemate.QueueEntry>>
 }

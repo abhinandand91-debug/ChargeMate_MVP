@@ -138,7 +138,7 @@ fun LocationPickerScreen(
                 }
             ) {
                 Marker(
-                    state = MarkerState(position = markerLocation),
+                    state = com.google.maps.android.compose.rememberMarkerState(position = markerLocation),
                     title = "Charger Location",
                     snippet = "This is where your charger will be shown to drivers",
                     draggable = true

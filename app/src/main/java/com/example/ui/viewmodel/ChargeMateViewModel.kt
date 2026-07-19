@@ -1,12 +1,18 @@
 package com.example.ui.viewmodel
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.content.Context
+import android.content.SharedPreferences
 import com.example.data.model.chargemate.*
 import com.example.data.repository.ChargingRepository
 import com.example.data.repository.DummyChargingRepository
 import com.example.data.repository.ApiChargingRepository
 import com.example.data.network.*
+import com.example.data.ocpp.Ocpp201Manager
+import com.example.data.ocpp.OcppConnectionStatus
+import com.example.data.ocpp.OcppResponse
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +26,61 @@ enum class ChargeMateRole {
     UNDECIDED, DRIVER, HOST
 }
 
-class ChargeMateViewModel : ViewModel() {
+class ChargeMateViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val walletPrefs: android.content.SharedPreferences = application.getSharedPreferences("chargemate_wallet", android.content.Context.MODE_PRIVATE)
+
+    private val _walletBalance = kotlinx.coroutines.flow.MutableStateFlow(walletPrefs.getFloat("balance", 0f))
+    val walletBalance: kotlinx.coroutines.flow.StateFlow<Float> = _walletBalance.asStateFlow()
+
+    private val _walletTransactions = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(
+        walletPrefs.getStringSet("transactions", emptySet())?.toList() ?: emptyList()
+    )
+    val walletTransactions: kotlinx.coroutines.flow.StateFlow<List<String>> = _walletTransactions.asStateFlow()
+
+    fun addMoneyToWallet(amount: Float) {
+        val newBalance = _walletBalance.value + amount
+        _walletBalance.value = newBalance
+        walletPrefs.edit().putFloat("balance", newBalance).apply()
+
+        val sdf = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault())
+        val date = sdf.format(java.util.Date())
+        val tx = "Added ₹$amount on $date"
+        
+        val newTxs = _walletTransactions.value.toMutableList()
+        newTxs.add(0, tx)
+        _walletTransactions.value = newTxs
+        walletPrefs.edit().putStringSet("transactions", newTxs.toSet()).apply()
+    }
+
+
+    val ocppManager = Ocpp201Manager()
+
+    private val sharedPrefs: SharedPreferences = application.getSharedPreferences("chargemate_favorites", Context.MODE_PRIVATE)
+
+    private val _favoriteStationIds = MutableStateFlow<Set<String>>(sharedPrefs.getStringSet("favorites", emptySet()) ?: emptySet())
+    val favoriteStationIds: StateFlow<Set<String>> = _favoriteStationIds.asStateFlow()
+
+    fun toggleFavorite(stationId: String) {
+        val current = _favoriteStationIds.value.toMutableSet()
+        if (current.contains(stationId)) {
+            current.remove(stationId)
+        } else {
+            current.add(stationId)
+        }
+        _favoriteStationIds.value = current
+        sharedPrefs.edit().putStringSet("favorites", current).apply()
+    }
+
+    private val _rankedStations = MutableStateFlow<List<ChargingStation>>(emptyList())
+    val rankedStations: StateFlow<List<ChargingStation>> = _rankedStations.asStateFlow()
+
+    fun fetchRankedStations(lat: Double, lng: Double, radius: Double? = null) {
+        viewModelScope.launch {
+            val ranked = activeRepository.getNearbyChargers(lat, lng, radius)
+                _rankedStations.value = ranked
+        }
+    }
 
     // Toggle for server-connected live testing mode vs offline local mock mode
     private val _useLiveServer = MutableStateFlow(false)
@@ -690,11 +750,7 @@ class ChargeMateViewModel : ViewModel() {
         val dId = _driverId.value
         if (dId.isEmpty()) return
         viewModelScope.launch {
-            try {
-                activeRepository.toggleIntent(stationId, dId)
-            } catch (e: Exception) {
-                android.util.Log.e("ChargeMateViewModel", "Failed to toggle intent for station $stationId", e)
-            }
+            activeRepository.toggleIntent(stationId, dId)
         }
     }
 
@@ -744,6 +800,13 @@ class ChargeMateViewModel : ViewModel() {
     val plugChargingTargetKwh: StateFlow<Double> = _plugChargingTargetKwh.asStateFlow()
 
     fun startPlugCharging(stationId: String, targetKwh: Double) {
+        viewModelScope.launch {
+            ocppManager.connectToCsms()
+            val response = ocppManager.requestStartTransaction(stationId, "TOKEN_12345")
+            if (response is OcppResponse.Success) {
+                ocppManager.setChargingProfile(stationId, 11.0)
+            }
+        }
         _isPlugCharging.value = true
         _plugChargingStationId.value = stationId
         _plugChargingKwhUsage.value = 0.0
@@ -751,11 +814,7 @@ class ChargeMateViewModel : ViewModel() {
         _plugChargingTargetKwh.value = targetKwh
         
         // Update station availability to false on server/repository
-        try {
-            activeRepository.setStationAvailability(stationId, false)
-        } catch (e: Exception) {
-            android.util.Log.e("ChargeMateViewModel", "Failed to update station availability", e)
-        }
+        activeRepository.setStationAvailability(stationId, false)
     }
 
     fun updatePlugChargingUsage(kwh: Double, cost: Double) {
@@ -764,6 +823,11 @@ class ChargeMateViewModel : ViewModel() {
     }
 
     fun endPlugCharging(actualKwh: Double, actualCost: Double) {
+        viewModelScope.launch {
+            ocppManager.requestStopTransaction("current_tx_id")
+            ocppManager.unlockConnector(_plugChargingStationId.value ?: "", 1)
+            ocppManager.disconnect()
+        }
         val stationId = _plugChargingStationId.value
         _isPlugCharging.value = false
         _plugChargingStationId.value = null
@@ -777,21 +841,59 @@ class ChargeMateViewModel : ViewModel() {
                 activeRepository.setStationAvailability(stationId, true)
                 // Register historical booking completed for records
                 viewModelScope.launch {
-                    try {
-                        val booking = activeRepository.createChargingBooking(
+                    val booking = activeRepository.createChargingBooking(
                             driverId = _driverId.value,
                             stationId = stationId,
                             selectedKwh = actualKwh,
                             pricePerKwh = if (actualKwh > 0) (actualCost / actualKwh) else 1.5
                         )
                         activeRepository.updateBookingStatus(booking.id, "COMPLETED")
-                    } catch (e: Exception) {
-                        android.util.Log.e("ChargeMateViewModel", "Failed to save plug charging booking", e)
-                    }
                 }
             } catch (e: Exception) {
                 android.util.Log.e("ChargeMateViewModel", "Failed to complete plug charging on server", e)
             }
         }
     }
+
+    private val _activeQueueState = MutableStateFlow<List<com.example.data.model.chargemate.QueueEntry>>(emptyList())
+    val activeQueueState: StateFlow<List<com.example.data.model.chargemate.QueueEntry>> = _activeQueueState.asStateFlow()
+
+    fun joinQueue(stationId: String, estimatedArrival: Long) {
+        viewModelScope.launch {
+            activeRepository.joinQueue(stationId, _driverId.value, estimatedArrival)
+            refreshQueueState(stationId)
+        }
+    }
+
+    fun leaveQueue(stationId: String) {
+        viewModelScope.launch {
+            activeRepository.leaveQueue(stationId, _driverId.value)
+            refreshQueueState(stationId)
+        }
+    }
+
+    fun updateQueueEta(stationId: String, estimatedArrival: Long) {
+        viewModelScope.launch {
+            activeRepository.updateQueueEta(stationId, _driverId.value, estimatedArrival)
+            refreshQueueState(stationId)
+        }
+    }
+
+    fun refreshQueueState(stationId: String) {
+        viewModelScope.launch {
+            val q = activeRepository.getQueueState(stationId)
+            
+            // Check for position change "push notification" logic
+            val oldPos = _activeQueueState.value.indexOfFirst { it.driverId == _driverId.value }
+            val newPos = q.indexOfFirst { it.driverId == _driverId.value }
+            
+            if (oldPos != -1 && newPos != -1 && oldPos != newPos) {
+                // Simulate push notification by logging (in a real app this would trigger FCM/Local Notification)
+                android.util.Log.d("ChargeMateViewModel", "QUEUE POSITION CHANGED! You are now #${newPos + 1}")
+            }
+            
+            _activeQueueState.value = q
+        }
+    }
+
 }
