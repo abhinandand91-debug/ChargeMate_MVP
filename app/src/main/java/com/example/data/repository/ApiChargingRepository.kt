@@ -409,8 +409,10 @@ class ApiChargingRepository : ChargingRepository {
 
     override fun clearAllData() {
         android.util.Log.d("ApiChargingRepository", "clearAllData - clearing caches and session token")
-        _stations.value = emptyList()
-        _bookings.value = emptyList()
+        // Keep fallback stations across logouts for testing
+        val fallbacks = _stations.value.filter { it.id.startsWith("station_api_fallback_") || it.id.startsWith("station_") }
+        _stations.value = fallbacks
+        _bookings.value = _bookings.value.filter { it.id.startsWith("booking_") }
         _stationIntents.value = emptyMap()
         authToken = ""
     }
@@ -440,7 +442,7 @@ class ApiChargingRepository : ChargingRepository {
     override suspend fun getNearbyChargers(lat: Double, lng: Double, radius: Double?): List<ChargingStation> {
         return try {
             val response = NetworkClient.apiService.getNearbyChargers("Bearer $authToken", lat, lng, radius)
-            if (response.isSuccessful && response.body() != null) {
+            val apiList = if (response.isSuccessful && response.body() != null) {
                 response.body()!!.map { apiStation ->
                     ChargingStation(
                         id = apiStation.id,
@@ -471,13 +473,18 @@ class ApiChargingRepository : ChargingRepository {
             } else {
                 emptyList()
             }
+            
+            // Merge with local fallback stations not present in the API response
+            val apiIds = apiList.map { it.id }.toSet()
+            val localOnlyStations = _stations.value.filter { it.id !in apiIds }
+            apiList + localOnlyStations
         } catch (e: Exception) {
             android.util.Log.e("ApiChargingRepository", "getNearbyChargers failed", e)
-            emptyList()
+            _stations.value
         }
     }
 
-    override suspend fun seedServerData(isHost: Boolean) {
+    override suspend fun seedServerData(isHost: Boolean, hostId: String?) {
         android.util.Log.d("ApiChargingRepository", "seedServerData - fetching live data from mock-server (isHost=$isHost)...")
         try {
             val stationsResponse = if (isHost) {

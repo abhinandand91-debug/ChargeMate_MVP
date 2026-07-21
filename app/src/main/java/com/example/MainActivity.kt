@@ -39,8 +39,14 @@ sealed class ChargeMateRoute(val route: String) {
         fun createRoute(bookingId: String) = "summary/$bookingId"
     }
     
+    object Favorites : ChargeMateRoute("favorites")
+    object MyVehicles : ChargeMateRoute("my_vehicles")
+    object ChargingHistory : ChargeMateRoute("charging_history")
+    object Wallet : ChargeMateRoute("wallet")
+    
     object HostHome : ChargeMateRoute("host_home")
     object HostLiveSession : ChargeMateRoute("host_live_session")
+    object HostEarnings : ChargeMateRoute("host_earnings")
     object AddStation : ChargeMateRoute("add_station_form")
     object HostStationList : ChargeMateRoute("host_station_list")
     object StationMap : ChargeMateRoute("station_map")
@@ -160,6 +166,15 @@ fun ChargeMateApp() {
                 onNavigateToStationDetails = { stationId ->
                     navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId))
                 },
+                onNavigateToFavorites = {
+                    navController.navigate(ChargeMateRoute.Favorites.route)
+                },
+                onNavigateToMyVehicles = {
+                    navController.navigate(ChargeMateRoute.MyVehicles.route)
+                },
+                onNavigateToChargingHistory = {
+                    navController.navigate(ChargeMateRoute.ChargingHistory.route)
+                },
                 onLogout = {
                     chargeMateViewModel.logout()
                     navController.navigate(ChargeMateRoute.Login.route) {
@@ -269,11 +284,45 @@ fun ChargeMateApp() {
         }
 
         // 7. Host Dashboard Settings manager Home Screen
+        
+        composable(ChargeMateRoute.Favorites.route) {
+            com.example.ui.screens.chargemate.FavoritesScreen(
+                viewModel = chargeMateViewModel,
+                onNavigateBack = { navController.popBackStack() },
+                onFindNearest = { 
+                    navController.popBackStack(ChargeMateRoute.DriverHome.route, inclusive = false)
+                }
+            )
+        }
+        
+        composable(ChargeMateRoute.MyVehicles.route) {
+            com.example.ui.screens.chargemate.MyVehiclesScreen(
+                viewModel = chargeMateViewModel,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        
+                composable(ChargeMateRoute.Wallet.route) {
+            com.example.ui.screens.chargemate.WalletScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(ChargeMateRoute.ChargingHistory.route) {
+            com.example.ui.screens.chargemate.ChargingHistoryScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToWallet = { navController.navigate(ChargeMateRoute.Wallet.route) }
+            )
+        }
+
         composable(ChargeMateRoute.HostHome.route) {
             HostHomeScreen(
                 viewModel = chargeMateViewModel,
                 onNavigateToAddStation = {
                     navController.navigate(ChargeMateRoute.AddStation.route)
+                },
+                onNavigateToEarnings = {
+                    navController.navigate(ChargeMateRoute.HostEarnings.route)
                 },
                 onNavigateToLiveSession = {
                     navController.navigate(ChargeMateRoute.HostLiveSession.route)
@@ -310,9 +359,18 @@ fun ChargeMateApp() {
         }
 
         // 9. Host Charging Station List Screen (Manage prices)
+        composable(ChargeMateRoute.HostEarnings.route) {
+            com.example.ui.screens.chargemate.HostEarningsScreen(
+                viewModel = chargeMateViewModel,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
         composable(ChargeMateRoute.HostLiveSession.route) {
             com.example.ui.screens.chargemate.HostLiveSessionScreen(
-                onNavigateBack = { navController.popBackStack() }
+                viewModel = chargeMateViewModel,
+                onBack = { navController.popBackStack() },
+                onNavigateToHistory = { navController.navigate(ChargeMateRoute.HostEarnings.route) }
             )
         }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 
@@ -33,6 +34,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.model.chargemate.ChargingStation
 import com.example.ui.viewmodel.ChargeMateViewModel
@@ -50,6 +52,9 @@ fun DriverDashboardScreen(
     viewModel: ChargeMateViewModel,
     onNavigateToScanner: () -> Unit,
     onNavigateToStationDetails: (String) -> Unit,
+    onNavigateToFavorites: () -> Unit,
+    onNavigateToMyVehicles: () -> Unit,
+    onNavigateToChargingHistory: () -> Unit,
     onLogout: () -> Unit
 ) {
     var currentTab by remember { mutableStateOf(DriverTab.Map) }
@@ -62,55 +67,133 @@ fun DriverDashboardScreen(
         )
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar(
-                containerColor = Color.White,
-                tonalElevation = 8.dp
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val coroutineScope = rememberCoroutineScope()
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                modifier = Modifier.width(300.dp),
+                drawerContainerColor = Color.White
             ) {
-                DriverTab.values().forEach { tab ->
-                    NavigationBarItem(
-                        icon = { Icon(tab.icon, contentDescription = tab.title) },
-                        label = { Text(tab.title, fontWeight = FontWeight.Medium, fontSize = 10.sp) },
-                        selected = currentTab == tab,
-                        onClick = {
-                            if (tab == DriverTab.Scan) {
-                                onNavigateToScanner()
-                            } else {
-                                currentTab = tab
+                Column(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    // Drawer Header
+                    Column(modifier = Modifier.padding(24.dp).padding(top = 24.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier.size(56.dp).background(Color(0xFF0F2650), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("AD", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                             }
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color(0xFF1955A5),
-                            selectedTextColor = Color(0xFF1955A5),
-                            unselectedIconColor = Color(0xFF6C727F),
-                            unselectedTextColor = Color(0xFF6C727F),
-                            indicatorColor = Color.Transparent
-                        )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text("Abhinandan D", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF0F2650))
+                        }
+                        Spacer(modifier = Modifier.height(24.dp))
+                        Text("₹ 0.00", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                        Text("Current Balance", style = MaterialTheme.typography.labelMedium, color = Color.Black)
+                    }
+                    
+                    Spacer(modifier = Modifier.height(16.dp))
+                    
+                    // Drawer Items
+                    val items = listOf(
+                        "Favorites" to Icons.Default.FavoriteBorder,
+                        "My Vehicles" to Icons.Default.DirectionsCar,
+                        "Charging History" to Icons.Default.History,
+                        "Support" to Icons.Default.ChatBubbleOutline,
+                        "Call Us" to Icons.Default.Phone
                     )
+                    
+                    items.forEach { (title, icon) ->
+                        NavigationDrawerItem(
+                            icon = { Icon(icon, contentDescription = null, tint = Color.White) },
+                            label = { Text(title, color = Color.White) },
+                            selected = false,
+                            onClick = { 
+                                coroutineScope.launch { drawerState.close() } 
+                                when (title) {
+                                    "Favorites" -> onNavigateToFavorites()
+                                    "My Vehicles" -> onNavigateToMyVehicles()
+                                    "Charging History" -> onNavigateToChargingHistory()
+                                }
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).height(48.dp),
+                            colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFF1955A5))
+                        )
+                    }
+                    
+                    Spacer(modifier = Modifier.weight(1f))
+                    
+                    // Logo
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Text("SYNERGY\nE MOBILITY SOLUTIONS", color = Color(0xFF1955A5), fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                 }
             }
         }
-    ) { paddingValues ->
-        Box(modifier = Modifier.padding(paddingValues).fillMaxSize().background(Color.White)) {
-            when (currentTab) {
-                DriverTab.Map -> DriverMapListTab(viewModel, onNavigateToStationDetails)
-                DriverTab.Sessions -> DriverActiveSessionsTab(viewModel)
-                DriverTab.Wallet -> DriverWalletTab(viewModel)
-                DriverTab.Profile -> DriverProfileTab(viewModel, onLogout, onManageVehicles = { showProfilesManagerGlobal = true })
-                else -> {}
+    ) {
+        Scaffold(
+            bottomBar = {
+                NavigationBar(
+                    containerColor = Color.White,
+                    tonalElevation = 8.dp
+                ) {
+                    DriverTab.values().forEach { tab ->
+                        NavigationBarItem(
+                            icon = { Icon(tab.icon, contentDescription = tab.title) },
+                            label = { Text(tab.title, fontWeight = FontWeight.Medium, fontSize = 10.sp) },
+                            selected = currentTab == tab,
+                            onClick = {
+                                if (tab == DriverTab.Scan) {
+                                    onNavigateToScanner()
+                                } else {
+                                    currentTab = tab
+                                }
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color(0xFF1955A5),
+                                selectedTextColor = Color(0xFF1955A5),
+                                unselectedIconColor = Color(0xFF6C727F),
+                                unselectedTextColor = Color(0xFF6C727F),
+                                indicatorColor = Color.Transparent
+                            )
+                        )
+                    }
+                }
+            }
+        ) { paddingValues ->
+            Box(modifier = Modifier.padding(paddingValues).fillMaxSize().background(Color.White)) {
+                when (currentTab) {
+                    DriverTab.Map -> DriverMapListTab(
+                        viewModel, 
+                        onNavigateToStationDetails,
+                        onOpenDrawer = {
+                            coroutineScope.launch { drawerState.open() }
+                        }
+                    )
+                    DriverTab.Sessions -> DriverActiveSessionsTab(viewModel)
+                    DriverTab.Wallet -> DriverWalletTab(viewModel)
+                    DriverTab.Profile -> DriverProfileTab(viewModel, onLogout, onManageVehicles = { showProfilesManagerGlobal = true })
+                    else -> {}
+                }
             }
         }
     }
 }
 
+
 @Composable
 fun DriverMapListTab(
     viewModel: ChargeMateViewModel,
-    onNavigateToStationDetails: (String) -> Unit
+    onNavigateToStationDetails: (String) -> Unit,
+    onOpenDrawer: () -> Unit
 ) {
     
-    var isMapView by remember { mutableStateOf(false) }
+    var isMapView by remember { mutableStateOf(true) }
     var expandedStationId by remember { mutableStateOf<String?>(null) }
     var mapInitialStationId by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
@@ -126,6 +209,7 @@ fun DriverMapListTab(
     val stations by viewModel.stations.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
     val stationIntents by viewModel.stationIntents.collectAsState()
+    val context = LocalContext.current
     val currentDriverId by viewModel.driverId.collectAsState()
     
     val filteredStations = remember(stations, showOnlyCompatible, selectedEvProfile, carryingOwnCharger, searchQuery) {
@@ -185,8 +269,8 @@ fun DriverMapListTab(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = 175.dp, start = 16.dp, end = 16.dp), // offset for top bar
-                contentPadding = PaddingValues(bottom = 24.dp),
+                    .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = 220.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 items(filteredStations) { station ->
@@ -204,7 +288,16 @@ fun DriverMapListTab(
                         intentCount = intentsForThisStation.size,
                         hasMyIntent = intentsForThisStation.contains(currentDriverId),
                         onToggleIntent = { viewModel.toggleIntent(station.id) },
-                        onNavigate = { viewModel.startTrip(station.id); mapInitialStationId = station.id; isMapView = true },
+                        onNavigate = { 
+                            val uri = android.net.Uri.parse("google.navigation:q=${station.latitude},${station.longitude}")
+                            val mapIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                            mapIntent.setPackage("com.google.android.apps.maps")
+                            if (mapIntent.resolveActivity(context.packageManager) != null) {
+                                context.startActivity(mapIntent)
+                            } else {
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${station.latitude},${station.longitude}")))
+                            }
+                        },
                         intentsForThisStation = intentsForThisStation,
                         currentDriverId = currentDriverId
                     )
@@ -231,7 +324,9 @@ fun DriverMapListTab(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Search, contentDescription = "Search", tint = Color.Black)
+                    androidx.compose.material3.IconButton(onClick = onOpenDrawer) {
+                        Icon(Icons.Default.Menu, contentDescription = "Menu", tint = Color.Black)
+                    }
                     Spacer(modifier = Modifier.width(16.dp))
                     androidx.compose.foundation.text.BasicTextField(
                         value = searchQuery,
@@ -608,6 +703,7 @@ fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onMan
     var showRefund by remember { mutableStateOf(false) }
     var showCancellation by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
 
     if (showHistory) {
         AlertDialog(
@@ -726,7 +822,7 @@ fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onMan
         ProfileCard(
             items = listOf(
                 ProfileItem("Delete Account", Icons.Default.DeleteOutline, Color.Red, action = { android.widget.Toast.makeText(context, "Delete Account clicked", android.widget.Toast.LENGTH_SHORT).show() }),
-                ProfileItem("Log Out", Icons.Default.Logout, Color(0xFF0F2650), onLogout)
+                ProfileItem("Log Out", Icons.AutoMirrored.Filled.Logout, Color(0xFF0F2650), action = { showLogoutDialog = true })
             )
         )
         
@@ -738,6 +834,28 @@ fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onMan
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
         Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text("Log Out", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to log out of your account?") },
+            containerColor = Color.White,
+            confirmButton = {
+                TextButton(onClick = { 
+                    showLogoutDialog = false
+                    onLogout() 
+                }) {
+                    Text("Yes", fontWeight = FontWeight.Bold, color = Color(0xFF1955A5))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("No", fontWeight = FontWeight.Bold, color = Color(0xFF1955A5))
+                }
+            }
+        )
     }
 }
 

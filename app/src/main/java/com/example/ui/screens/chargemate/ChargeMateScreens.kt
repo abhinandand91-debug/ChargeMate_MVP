@@ -1898,7 +1898,6 @@ fun DriverHomeScreen(
 // 3. QR SCANNER PLACEHOLDER SCREEN
 // ==========================================
 @OptIn(com.google.accompanist.permissions.ExperimentalPermissionsApi::class)
-
 @Composable
 fun QRScannerPlaceholderScreen(
     viewModel: ChargeMateViewModel,
@@ -1906,7 +1905,6 @@ fun QRScannerPlaceholderScreen(
     onBack: () -> Unit
 ) {
     val stations by viewModel.stations.collectAsState()
-    val rankedStations by viewModel.rankedStations.collectAsState()
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -1914,7 +1912,6 @@ fun QRScannerPlaceholderScreen(
     var isValidating by remember { mutableStateOf(false) }
     var validationErrorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Unified helper for processing scanned or loaded station IDs
     fun processScannedStationId(scannedId: String) {
         val station = stations.find { it.id == scannedId }
         if (station == null) {
@@ -1931,8 +1928,10 @@ fun QRScannerPlaceholderScreen(
             val anyOtherHold = viewModel.bookings.value.find { b ->
                 b.stationId != station.id && b.driverId == currentDriverId && b.bookingStatus == "HOLD"
             }
+
             val response = viewModel.activeRepository.validateQRCode(station.id, viewModel.driverId.value)
             isValidating = false
+
             if (anyOtherHold != null) {
                 val otherStation = viewModel.repository.getStationById(anyOtherHold.stationId)
                 val otherName = otherStation?.stationName ?: "another station"
@@ -1947,12 +1946,10 @@ fun QRScannerPlaceholderScreen(
         }
     }
 
-    // Camera permission state using Accompanist
     val cameraPermissionState = com.google.accompanist.permissions.rememberPermissionState(
         permission = android.Manifest.permission.CAMERA
     )
 
-    // Image Picker launcher for loading local image QR codes
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -2007,17 +2004,6 @@ fun QRScannerPlaceholderScreen(
             }
         }
     }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "scanner")
-    val translationY by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 240f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "beam"
-    )
 
     if (isValidating) {
         AlertDialog(
@@ -2124,232 +2110,140 @@ fun QRScannerPlaceholderScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF121212))
-            .statusBarsPadding()
+            .background(Color.Black)
     ) {
+        // Full screen camera preview
+        if (cameraPermissionState.status.isGranted) {
+            CameraPreview(
+                modifier = Modifier.fillMaxSize(),
+                onQRCodeDetected = { rawValue ->
+                    val stationId = rawValue.substringAfter("chargemate://station/")
+                    processScannedStationId(stationId)
+                }
+            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PhotoCamera,
+                    contentDescription = "No Permission",
+                    tint = Color.Gray,
+                    modifier = Modifier.size(64.dp)
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Camera Permission Required",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Please grant camera permission to scan QR codes directly.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.Gray,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                Button(
+                    onClick = { cameraPermissionState.launchPermissionRequest() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Grant Permission", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(8.dp))
+                }
+            }
+        }
+
+        // Overlay UI
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
+            // Top Bar Overlay
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onBack,
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White)
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
                 ) {
-                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
+                Spacer(modifier = Modifier.width(16.dp))
                 Text(
-                    text = "QR Scan Charger",
+                    text = "Scan Charger QR",
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 8.dp)
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
-
-            // Real Camera feed or Viewfinder
-            Box(
-                modifier = Modifier
-                    .size(240.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp))
-                    .background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) {
-                if (cameraPermissionState.status.isGranted) {
-                    CameraPreview(
-                        modifier = Modifier.fillMaxSize(),
-                        onQRCodeDetected = { rawValue ->
-                            val stationId = rawValue.substringAfter("chargemate://station/")
-                            processScannedStationId(stationId)
-                        }
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoCamera,
-                            contentDescription = "No Permission",
-                            tint = Color.Gray,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Camera Permission Required",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.Gray,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
-                            onClick = { cameraPermissionState.launchPermissionRequest() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            ),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("Grant Permission", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-
-                // Laser scan animated beam line
+            
+            // Scanner guide box
+            if (cameraPermissionState.status.isGranted) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .offset(y = (translationY - 120).dp)
-                        .background(Color(0xFF1955A5))
+                        .size(280.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .border(3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f), RoundedCornerShape(24.dp))
+                        .background(Color.Transparent)
                 )
             }
 
-            // Options for scanning / loading
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(
-                    onClick = { imagePickerLauncher.launch("image/*") },
-                    modifier = Modifier.weight(1.5f).testTag("load_qr_image_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(imageVector = Icons.Default.Photo, contentDescription = "Gallery", modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Load from Gallery", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-
-            Text(
-                text = "Point camera at station QR or load QR image from your local device storage.",
-                color = Color.LightGray,
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-
-            // Dynamic Charger Scanner Simulations List
-            Card(
+            // Bottom Actions Overlay
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFF1E1E1E)
-                ),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFF333333))
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(
+                Text(
+                    text = "Point camera at the charging station's QR code",
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+                
+                Button(
+                    onClick = { imagePickerLauncher.launch("image/*") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("load_qr_image_button"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
-                    Text(
-                        text = "SIMULATE REGISTERED QR CODES",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-
-                    if (stations.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "No registered stations found on server.",
-                                color = Color.Gray,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            items(stations) { station ->
-                                val isBusy = !station.isAvailable
-                                ElevatedCard(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(enabled = !isValidating) {
-                                            processScannedStationId(station.id)
-                                        }
-                                        .testTag("scan_simulate_${station.id}"),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = if (isBusy) Color(0xFF2A1C1C) else Color(0xFF0F2650)
-                                    ),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = station.stationName,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White
-                                            )
-                                            Text(
-                                                text = "Connector: ${station.chargerType} (${station.powerKw}kW)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.LightGray
-                                            )
-                                        }
-
-                                        Surface(
-                                            color = if (isBusy) Color(0xFFE57373) else Color(0xFF2196F3),
-                                            contentColor = Color.Black,
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isBusy) Icons.Default.Lock else Icons.Default.QrCode,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                                Text(
-                                                    text = if (isBusy) "Busy (Relay Locked)" else "Scan QR",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.ExtraBold
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    Icon(imageVector = Icons.Default.Photo, contentDescription = "Gallery", modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text("Load QR from Gallery", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 }
-
-// CameraPreview Helper Composable with CameraX & ML Kit
-@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 
 @Composable
 fun CameraPreview(
@@ -3871,8 +3765,10 @@ fun HostHomeScreen(
     onNavigateToAddStation: () -> Unit,
     onNavigateToStationList: () -> Unit,
     onNavigateToLiveSession: () -> Unit,
+    onNavigateToEarnings: () -> Unit,
     onBackToRoleSelection: () -> Unit
 ) {
+    var showLogoutDialog by remember { mutableStateOf(false) }
     val stations by viewModel.stations.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
 
@@ -3881,6 +3777,12 @@ fun HostHomeScreen(
             it.hostId.removePrefix("usr_") == viewModel.hostId.value.removePrefix("usr_") 
         }
     }
+    
+    val context = LocalContext.current
+    val coroutineScopeList = androidx.compose.runtime.rememberCoroutineScope()
+    var selectedStationForQR by remember { mutableStateOf<com.example.data.model.chargemate.ChargingStation?>(null) }
+    var selectedStationForEdit by remember { mutableStateOf<com.example.data.model.chargemate.ChargingStation?>(null) }
+
     
     val myBookings = remember(bookings, myStations) {
         val myStationIds = myStations.map { it.id }.toSet()
@@ -3916,7 +3818,7 @@ fun HostHomeScreen(
                     }
                     
                     androidx.compose.material3.IconButton(
-                        onClick = onBackToRoleSelection,
+                        onClick = { showLogoutDialog = true },
                         modifier = Modifier
                             .background(Color.White.copy(alpha = 0.15f), CircleShape)
                             .testTag("host_logout_button")
@@ -3973,7 +3875,7 @@ fun HostHomeScreen(
                         Box(modifier = Modifier.width(1.dp).height(50.dp).background(Color(0xFFE2E8F0)))
                         
                         val totalEarnings = myBookings.filter { it.bookingStatus == "COMPLETED" }.sumOf { it.totalAmount }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onNavigateToEarnings() }) {
                             Text("Total Earnings", color = Color(0xFF6C727F), style = MaterialTheme.typography.labelLarge)
                             Spacer(modifier = Modifier.height(8.dp))
                             Text("${getCurrencySymbol()}${String.format("%.2f", totalEarnings)}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
@@ -4080,6 +3982,30 @@ fun HostHomeScreen(
             }
         }
     }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text("Logout", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to log out?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutDialog = false
+                        onBackToRoleSelection()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Logout")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 // ==========================================
 // 8. ADD CHARGING STATION SCREEN
@@ -4094,9 +4020,11 @@ fun AddChargingStationScreen(
     onSubmitSuccess: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var currentStep by rememberSaveable { mutableStateOf(1) }
     var isSubmitting by rememberSaveable { mutableStateOf(false) }
     var showConfirmation by rememberSaveable { mutableStateOf(false) }
+    var createdStationId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Step 1 State
     var selectedCurrentType by rememberSaveable { mutableStateOf("AC") }
@@ -4109,14 +4037,14 @@ fun AddChargingStationScreen(
     // Step 2 State
     val navBackStackEntry = navController.currentBackStackEntry
     val savedStateHandle = navBackStackEntry?.savedStateHandle
-    val selectedLatitude = savedStateHandle?.getStateFlow<Double?>("selected_latitude", null)?.collectAsState()?.value
-    val selectedLongitude = savedStateHandle?.getStateFlow<Double?>("selected_longitude", null)?.collectAsState()?.value
+    val selectedLatitude by savedStateHandle?.getStateFlow<Double?>("selected_latitude", null)?.collectAsState() ?: remember { mutableStateOf(null) }
+    val selectedLongitude by savedStateHandle?.getStateFlow<Double?>("selected_longitude", null)?.collectAsState() ?: remember { mutableStateOf(null) }
     
     var address by rememberSaveable { mutableStateOf("") }
     var parkingInstructions by rememberSaveable { mutableStateOf("") }
 
     // Step 3 State
-    var photos by rememberSaveable { mutableStateOf(listOf<String>("", "", "", "")) }
+    var photos by remember { mutableStateOf(listOf<String>("", "", "", "")) }
     val galleryLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri: android.net.Uri? ->
@@ -4137,23 +4065,65 @@ fun AddChargingStationScreen(
     val canGoNext = when (currentStep) {
         1 -> selectedPlugTypes.isNotEmpty()
         2 -> address.isNotBlank() && selectedLatitude != null
-        3 -> photos.any { it.isNotEmpty() }
+        3 -> true // Photos are optional
         4 -> pricePerKwh.toDoubleOrNull() != null && pricePerKwh.toDouble() > 0
         else -> true
     }
 
     if (showConfirmation) {
         Box(modifier = Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(Icons.Default.CheckCircleOutline, contentDescription = "Success", tint = Color(0xFF10B981), modifier = Modifier.size(80.dp))
-                Text("Under review", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color(0xFF0F2650))
-                Text("We'll verify your charger within 48 hours.", color = Color.Gray)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(24.dp)) {
+                Icon(Icons.Default.CheckCircleOutline, contentDescription = "Success", tint = Color(0xFF10B981), modifier = Modifier.size(64.dp))
+                Text("Station Listed!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color(0xFF0F2650))
+                Text("We'll verify your charger within 48 hours.", color = Color.Gray, textAlign = TextAlign.Center)
+                
+                Spacer(modifier = Modifier.height(16.dp))
+                
+                if (createdStationId != null) {
+                    Text("Print this QR Code and place it on your charger so drivers can scan it:", color = Color.Black, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                    
+                    val qrContent = "chargemate://station/${createdStationId}"
+                    QRCodeCanvas(
+                        content = qrContent,
+                        modifier = Modifier.size(200.dp).padding(8.dp)
+                    )
+                    
+                    val qrBitmap = remember(qrContent) {
+                        try {
+                            generateQRCodeBitmap(qrContent, 512)
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                    
+                    Button(
+                        onClick = {
+                            if (qrBitmap != null) {
+                                val uri = saveBitmapToStorage(context, qrBitmap, "ChargeMate_QR_${createdStationId}")
+                                if (uri != null) {
+                                    Toast.makeText(context, "QR Code saved to Gallery!", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Failed to save QR Code", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.SaveAlt, contentDescription = "Save QR")
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Save QR to Gallery", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+
                 Button(
                     onClick = onSubmitSuccess,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F2650)),
-                    modifier = Modifier.padding(top = 16.dp)
+                    modifier = Modifier.fillMaxWidth().height(56.dp).padding(top = 8.dp),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Return to Dashboard", color = Color.White)
+                    Text("Return to Dashboard", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -4217,8 +4187,9 @@ fun AddChargingStationScreen(
                                     latitude = selectedLatitude ?: 18.5204,
                                     longitude = selectedLongitude ?: 73.8567,
                                     imageUrl = finalImage,
-                                    onResult = {
+                                    onResult = { newId ->
                                         isSubmitting = false
+                                        createdStationId = newId
                                         showConfirmation = true
                                     }
                                 )
@@ -4282,24 +4253,25 @@ fun AddChargingStationScreen(
 
                     // Plug Type
                     Text("Plug Type (Select all that apply)", fontWeight = FontWeight.SemiBold, color = Color(0xFF1E293B))
-                    androidx.compose.foundation.layout.FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                    ) {
-                        plugOptions.forEach { plug ->
-                            val isSelected = selectedPlugTypes.contains(plug)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { 
-                                    if (isSelected) selectedPlugTypes = selectedPlugTypes - plug 
-                                    else selectedPlugTypes = selectedPlugTypes + plug
-                                },
-                                label = { Text(plug) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(0xFF0F2650),
-                                    selectedLabelColor = Color.White
-                                )
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        plugOptions.chunked(3).forEach { rowPlugs ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowPlugs.forEach { plug ->
+                                    val isSelected = selectedPlugTypes.contains(plug)
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { 
+                                            if (isSelected) selectedPlugTypes = selectedPlugTypes - plug 
+                                            else selectedPlugTypes = selectedPlugTypes + plug
+                                        },
+                                        label = { Text(plug) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = Color(0xFF0F2650),
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -4446,75 +4418,19 @@ fun HostStationListScreen(
     navController: androidx.navigation.NavController,
     onBack: () -> Unit
 ) {
-    val navBackStackEntry = navController.currentBackStackEntry
-    val savedStateHandle = navBackStackEntry?.savedStateHandle
-    val selectedLatitude = savedStateHandle?.getStateFlow<Double?>("selected_latitude", null)?.collectAsState()?.value
-    val selectedLongitude = savedStateHandle?.getStateFlow<Double?>("selected_longitude", null)?.collectAsState()?.value
-
     val stations by viewModel.stations.collectAsState()
-    val rankedStations by viewModel.rankedStations.collectAsState()
+    val bookings by viewModel.bookings.collectAsState()
     val myStations = remember(stations) {
         stations.filter { 
             it.hostId.removePrefix("usr_") == viewModel.hostId.value.removePrefix("usr_") 
         }
     }
+    
+    val context = LocalContext.current
+    val coroutineScopeList = androidx.compose.runtime.rememberCoroutineScope()
+    var selectedStationForQR by remember { mutableStateOf<com.example.data.model.chargemate.ChargingStation?>(null) }
+    var selectedStationForEdit by remember { mutableStateOf<com.example.data.model.chargemate.ChargingStation?>(null) }
 
-    var editingStationId by rememberSaveable { mutableStateOf<String?>(null) }
-    val editingStation = remember(editingStationId, stations) {
-        stations.find { it.id == editingStationId }
-    }
-
-    var viewingQrStationId by rememberSaveable { mutableStateOf<String?>(null) }
-    val viewingQrStation = remember(viewingQrStationId, stations) {
-        stations.find { it.id == viewingQrStationId }
-    }
-
-    var configuringTapoStationId by rememberSaveable { mutableStateOf<String?>(null) }
-    var tapoIp by rememberSaveable { mutableStateOf("") }
-    var tapoEmail by rememberSaveable { mutableStateOf("") }
-    var tapoPass by rememberSaveable { mutableStateOf("") }
-
-    LaunchedEffect(configuringTapoStationId) {
-        val sId = configuringTapoStationId
-        if (sId != null) {
-            val config = TapoP110Connector.getTapoConfig(sId)
-            tapoIp = config?.ipAddress ?: "192.168.1.105"
-            tapoEmail = config?.email ?: "tapo@chargemate.com"
-            tapoPass = config?.pass ?: "tapo_password"
-        }
-    }
-
-    var editName by rememberSaveable { mutableStateOf("") }
-    var editAddress by rememberSaveable { mutableStateOf("") }
-    var editPrice by rememberSaveable { mutableStateOf("") }
-    var editConnector by rememberSaveable { mutableStateOf("") }
-    var editPower by rememberSaveable { mutableStateOf("") }
-    var editPhotoUrl by rememberSaveable { mutableStateOf("") }
-    var editLatitude by rememberSaveable { mutableStateOf(0.0) }
-    var editLongitude by rememberSaveable { mutableStateOf(0.0) }
-
-    LaunchedEffect(selectedLatitude, selectedLongitude) {
-        if (selectedLatitude != null && selectedLongitude != null) {
-            editLatitude = selectedLatitude
-            editLongitude = selectedLongitude
-            savedStateHandle?.remove<Double>("selected_latitude")
-            savedStateHandle?.remove<Double>("selected_longitude")
-        }
-    }
-
-    LaunchedEffect(editingStation) {
-        val s = editingStation
-        if (s != null) {
-            editName = s.stationName
-            editAddress = s.address
-            editPrice = String.format("%.2f", s.pricePerKwh)
-            editConnector = s.chargerType
-            editPower = s.powerKw.toString()
-            editPhotoUrl = s.imageUrl ?: ""
-            editLatitude = s.latitude
-            editLongitude = s.longitude
-        }
-    }
 
     Scaffold(
         topBar = {
@@ -4534,683 +4450,493 @@ fun HostStationListScreen(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Manage My Charging Stations",
+                    text = "My Chargers",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
             }
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { navController.navigate("add_station_form") },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Icon(imageVector = Icons.Default.Add, contentDescription = "Add Charger")
+            }
         }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp)
-        ) {
-            if (myStations.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("You have no listed chargers yet.")
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxSize()
+        if (myStations.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Default.EvStation,
+                    contentDescription = null,
+                    modifier = Modifier.size(120.dp),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                Text(
+                    text = "No chargers listed yet",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Start earning money by sharing your home EV charger with the community.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(32.dp))
+                Button(
+                    onClick = { navController.navigate("add_station_form") },
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    items(myStations) { item ->
-                        ElevatedCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("host_station_item_${item.id}"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.stationName,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = item.address,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = "Current Rate:",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = "${getCurrencySymbol()}${String.format("%.2f", item.pricePerKwh)}/kWh",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
+                    Text("List your first charger", fontWeight = FontWeight.Bold)
+                }
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                items(myStations) { item ->
+                    val stationBookings = bookings.filter { it.stationId == item.id && (it.bookingStatus == "COMPLETED" || it.bookingStatus == "APPROVED") }
+                    val earnings = stationBookings.sumOf { it.totalAmount }
+                    val sessions = stationBookings.size
 
-                                    Surface(
-                                        color = if (item.isAvailable) successContainerColors() else MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = if (item.isAvailable) successContentColors() else MaterialTheme.colorScheme.onErrorContainer,
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Text(
-                                            text = if (item.isAvailable) "Available" else "Busy",
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-
-                                HorizontalDivider()
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { editingStationId = item.id },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("edit_details_button_${item.id}"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit details",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Edit Details", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                                    }
-
-                                    Button(
-                                        onClick = { viewingQrStationId = item.id },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("view_qr_button_${item.id}"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.secondary
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.QrCode,
-                                            contentDescription = "View QR",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("View QR", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
+                    HostChargerCard(
+                        station = item,
+                        earnings = earnings,
+                        sessions = sessions,
+                        onToggleStatus = { isActive -> 
+                            coroutineScopeList.launch {
+                                viewModel.activeRepository.setStationAvailability(item.id, isActive)
                             }
-                        }
-                    }
+                        },
+                        onClick = { },
+                        onShowQR = { selectedStationForQR = item },
+                        onEdit = { selectedStationForEdit = item }
+                    )
                 }
             }
         }
     }
-
-    if (viewingQrStation != null) {
-        val station = viewingQrStation!!
-        val context = LocalContext.current
-        val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
-        val annotatedString = androidx.compose.ui.text.AnnotatedString("chargemate://station/${station.id}")
-
+    
+    // Dialog for QR
+    selectedStationForQR?.let { station ->
         AlertDialog(
-            onDismissRequest = { viewingQrStationId = null },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.QrCode,
-                        contentDescription = "QR Code Icon",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Station QR Code",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
+            onDismissRequest = { selectedStationForQR = null },
+            title = { Text(station.stationName, fontWeight = FontWeight.Bold) },
             text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "This QR code is uniquely generated for your manless charging station. Print and paste this QR code on physical connector at the station location so drivers can scan and unlock the power supply.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Text("Print this QR Code and place it on your charger so drivers can scan it.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(16.dp))
+                    
+                    val qrContent = "chargemate://station/${station.id}"
+                    QRCodeCanvas(
+                        content = qrContent,
+                        modifier = Modifier.size(200.dp).padding(8.dp)
                     )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .size(180.dp)
-                            .background(Color.White, RoundedCornerShape(12.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        QRCodeCanvas(
-                            content = "chargemate://station/${station.id}",
-                            modifier = Modifier.size(140.dp),
-                            color = Color.Black
-                        )
+                    
+                    val qrBitmap = remember(qrContent) {
+                        try {
+                            generateQRCodeBitmap(qrContent, 512)
+                        } catch (e: Exception) {
+                            null
+                        }
                     }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = station.stationName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Text(
-                        text = "Deep Link: chargemate://station/${station.id}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-
+                    
+                    Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = {
-                            try {
-                                val qrBitmap = generateQRCodeBitmap("chargemate://station/${station.id}", 512)
-                                val savedUri = saveBitmapToStorage(context, qrBitmap, "ChargeMate_${station.stationName.replace(" ", "_")}_QR")
-                                if (savedUri != null) {
-                                    Toast.makeText(context, "QR Code saved to Pictures/ChargeMate!", Toast.LENGTH_LONG).show()
+                            if (qrBitmap != null) {
+                                val uri = saveBitmapToStorage(context, qrBitmap, "ChargeMate_QR_${station.id}")
+                                if (uri != null) {
+                                    Toast.makeText(context, "QR Code saved to Gallery!", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, "Failed to save QR Code to storage.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Failed to save QR Code", Toast.LENGTH_SHORT).show()
                                 }
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().testTag("save_qr_button"),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        )
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(imageVector = Icons.Default.Save, contentDescription = "Save", modifier = Modifier.size(18.dp))
+                        Icon(imageVector = Icons.Default.SaveAlt, contentDescription = "Save QR")
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Save QR Code to Local Storage", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                clipboardManager.setText(annotatedString)
-                                Toast.makeText(context, "Deep link copied to clipboard!", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.weight(1.5f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copy Link", style = MaterialTheme.typography.labelMedium)
-                        }
-
-                        Button(
-                            onClick = {
-                                viewingQrStationId = null
-                                // Navigate straight to driver-side QR scanning flow for this station!
-                                viewModel.selectStation(station.id)
-                                Toast.makeText(context, "Simulating QR Code detection...", Toast.LENGTH_SHORT).show()
-                                navController.navigate(ChargeMateRoute.QRScanner.route)
-                            },
-                            modifier = Modifier.weight(2f),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.secondary
-                            )
-                        ) {
-                            Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = "Scan", modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Test Scan Flow", style = MaterialTheme.typography.labelMedium)
-                        }
+                        Text("Save QR to Gallery", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             },
             confirmButton = {
-                TextButton(
-                    onClick = { viewingQrStationId = null }
-                ) {
+                TextButton(onClick = { selectedStationForQR = null }) {
                     Text("Close")
                 }
             }
         )
     }
-
-    if (configuringTapoStationId != null) {
-        val sId = configuringTapoStationId!!
-        val context = LocalContext.current
-        AlertDialog(
-            onDismissRequest = { configuringTapoStationId = null },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SettingsInputComponent,
-                        contentDescription = "Tapo Configuration",
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
-                    Text(
-                        text = "Tapo P110 Plug Setup",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+    
+    // Dialog for Edit
+    selectedStationForEdit?.let { station ->
+        val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+        var editedPrice by remember { mutableStateOf(station.pricePerKwh.toString()) }
+        var editedName by remember { mutableStateOf(station.stationName) }
+        var editedAddress by remember { mutableStateOf(station.address) }
+        var editedLat by remember { mutableStateOf(station.latitude.toString()) }
+        var editedLng by remember { mutableStateOf(station.longitude.toString()) }
+        var editedChargerType by remember { mutableStateOf(station.chargerType) }
+        var editedPowerKw by remember { mutableStateOf(station.powerKw.toString()) }
+        
+        var editedPhotos by remember { mutableStateOf(listOf(station.imageUrl ?: "", "", "", "")) }
+        val galleryLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+        ) { uri: android.net.Uri? ->
+            if (uri != null) {
+                val emptyIndex = editedPhotos.indexOfFirst { it.isEmpty() }
+                if (emptyIndex != -1) {
+                    val newPhotos = editedPhotos.toMutableList()
+                    newPhotos[emptyIndex] = uri.toString()
+                    editedPhotos = newPhotos
+                } else {
+                    val newPhotos = editedPhotos.toMutableList()
+                    newPhotos[0] = uri.toString()
+                    editedPhotos = newPhotos
                 }
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        text = "Configure direct local communication with a TP-Link Tapo P110 Smart Plug. The app sends encrypted local commands (handshake/AES) to toggle the socket and monitor power usage.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    OutlinedTextField(
-                        value = tapoIp,
-                        onValueChange = { tapoIp = it },
-                        label = { Text("Plug IP Address") },
-                        placeholder = { Text("192.168.1.105") },
-                        modifier = Modifier.fillMaxWidth().testTag("tapo_ip_input"),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    OutlinedTextField(
-                        value = tapoEmail,
-                        onValueChange = { tapoEmail = it },
-                        label = { Text("Tapo Account Email") },
-                        placeholder = { Text("tapo@chargemate.com") },
-                        modifier = Modifier.fillMaxWidth().testTag("tapo_email_input"),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    OutlinedTextField(
-                        value = tapoPass,
-                        onValueChange = { tapoPass = it },
-                        label = { Text("Tapo Account Password") },
-                        modifier = Modifier.fillMaxWidth().testTag("tapo_password_input"),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
-                    )
+            }
+        }
+        
+        var isEditing by remember { mutableStateOf(false) }
+        var showReview by remember { mutableStateOf(false) }
+        
+        if (showReview) {
+            AlertDialog(
+                onDismissRequest = { selectedStationForEdit = null },
+                title = { Text("Published to Review", fontWeight = FontWeight.Bold, color = Color(0xFF10B981)) },
+                text = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.CheckCircleOutline, contentDescription = "Success", tint = Color(0xFF10B981), modifier = Modifier.size(64.dp))
+                        Spacer(Modifier.height(16.dp))
+                        Text("Your changes have been submitted.", style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                        Text("We'll verify the updated details within 48 hours.", color = Color.Gray, textAlign = TextAlign.Center)
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { selectedStationForEdit = null },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Close")
+                    }
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (tapoIp.isNotBlank() && tapoEmail.isNotBlank() && tapoPass.isNotBlank()) {
-                            TapoP110Connector.registerTapoDevice(sId, tapoIp, tapoEmail, tapoPass)
-                            Toast.makeText(context, "Tapo P110 plug linked successfully!", Toast.LENGTH_SHORT).show()
-                            configuringTapoStationId = null
-                        } else {
-                            Toast.makeText(context, "All fields are required.", Toast.LENGTH_SHORT).show()
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { selectedStationForEdit = null },
+                title = { Text("Edit Station Details", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = editedName,
+                            onValueChange = { editedName = it },
+                            label = { Text("Station Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = editedAddress,
+                            onValueChange = { editedAddress = it },
+                            label = { Text("Address") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = editedLat,
+                                onValueChange = { editedLat = it },
+                                label = { Text("Latitude") },
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = editedLng,
+                                onValueChange = { editedLng = it },
+                                label = { Text("Longitude") },
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("tapo_dialog_save")
-                ) {
-                    Text("Link Plug")
-                }
-            },
-            dismissButton = {
-                Row {
-                    if (TapoP110Connector.isTapoConfigured(sId)) {
-                        TextButton(
-                            onClick = {
-                                TapoP110Connector.removeTapoDevice(sId)
-                                Toast.makeText(context, "Tapo P110 plug disconnected.", Toast.LENGTH_SHORT).show()
-                                configuringTapoStationId = null
-                            },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                        ) {
-                            Text("Disconnect")
+                        androidx.compose.material3.OutlinedTextField(
+                            value = editedPrice,
+                            onValueChange = { editedPrice = it },
+                            label = { Text("Price per kWh (${getCurrencySymbol()})") },
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = editedChargerType,
+                            onValueChange = { editedChargerType = it },
+                            label = { Text("Charger Type (e.g. Type 2, AC)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = editedPowerKw,
+                            onValueChange = { editedPowerKw = it },
+                            label = { Text("Power Rating (kW)") },
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        
+                        Text("Station Photos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                PhotoUploadSlot(photoUrl = editedPhotos[0], label = "Close-up", onUpload = { galleryLauncher.launch("image/*") }, onRemove = { val p = editedPhotos.toMutableList(); p[0] = ""; editedPhotos = p }, modifier = Modifier.weight(1f).aspectRatio(1f))
+                                PhotoUploadSlot(photoUrl = editedPhotos[1], label = "Parking Spot", onUpload = { galleryLauncher.launch("image/*") }, onRemove = { val p = editedPhotos.toMutableList(); p[1] = ""; editedPhotos = p }, modifier = Modifier.weight(1f).aspectRatio(1f))
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                PhotoUploadSlot(photoUrl = editedPhotos[2], label = "Access Point", onUpload = { galleryLauncher.launch("image/*") }, onRemove = { val p = editedPhotos.toMutableList(); p[2] = ""; editedPhotos = p }, modifier = Modifier.weight(1f).aspectRatio(1f))
+                                PhotoUploadSlot(photoUrl = editedPhotos[3], label = "Optional", onUpload = { galleryLauncher.launch("image/*") }, onRemove = { val p = editedPhotos.toMutableList(); p[3] = ""; editedPhotos = p }, modifier = Modifier.weight(1f).aspectRatio(1f))
+                            }
                         }
                     }
-                    TextButton(
-                        onClick = { configuringTapoStationId = null }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (isEditing) return@Button
+                            
+                            val newPrice = editedPrice.toDoubleOrNull() ?: station.pricePerKwh
+                            val newLat = editedLat.toDoubleOrNull() ?: station.latitude
+                            val newLng = editedLng.toDoubleOrNull() ?: station.longitude
+                            val newPower = editedPowerKw.toDoubleOrNull() ?: station.powerKw
+                            val finalImageUrl = editedPhotos.firstOrNull { it.isNotBlank() } ?: station.imageUrl
+                            
+                            isEditing = true
+                            coroutineScope.launch {
+                                viewModel.activeRepository.updatePricePerKwh(station.id, newPrice)
+                                viewModel.activeRepository.updateStationDetails(
+                                    stationId = station.id,
+                                    name = editedName,
+                                    address = editedAddress,
+                                    pricePerKwh = newPrice,
+                                    chargerType = editedChargerType,
+                                    powerKw = newPower,
+                                    imageUrl = finalImageUrl,
+                                    latitude = newLat,
+                                    longitude = newLng
+                                )
+                                showReview = true
+                                isEditing = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        enabled = !isEditing
                     ) {
+                        Text(if (isEditing) "Saving..." else "Submit for Review")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { selectedStationForEdit = null }, enabled = !isEditing) {
                         Text("Cancel")
                     }
                 }
-            }
-        )
+            )
+        }
     }
+}
 
-    if (editingStation != null) {
-        val station = editingStation!!
+@Composable
+fun HostChargerCard(
+    station: com.example.data.model.chargemate.ChargingStation,
+    earnings: Double,
+    sessions: Int,
+    onToggleStatus: (Boolean) -> Unit,
+    onClick: () -> Unit,
+    onShowQR: () -> Unit,
+    onEdit: () -> Unit
+) {
+    var isActive by rememberSaveable(station.id) { mutableStateOf(station.isAvailable) }
 
-        var showError by remember { mutableStateOf<String?>(null) }
-
-        AlertDialog(
-            onDismissRequest = { editingStationId = null },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.EditRoad,
-                        contentDescription = "Edit Icon",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text("Edit Station Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("host_charger_card_${station.id}"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Thumbnail
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (showError != null) {
-                        Text(
-                            text = showError!!,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
+                    if (station.imageUrl != null && station.imageUrl.isNotEmpty()) {
+                        coil.compose.AsyncImage(
+                            model = station.imageUrl,
+                            contentDescription = "Charger Image",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.EvStation,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(32.dp)
                         )
                     }
+                }
 
-                    OutlinedTextField(
-                        value = editName,
-                        onValueChange = { editName = it },
-                        label = { Text("Station Name") },
-                        modifier = Modifier.fillMaxWidth().testTag("dialog_edit_name"),
-                        shape = RoundedCornerShape(10.dp)
+                // Details
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = station.stationName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
-
-                    OutlinedTextField(
-                        value = editAddress,
-                        onValueChange = { editAddress = it },
-                        label = { Text("Address") },
-                        modifier = Modifier.fillMaxWidth().testTag("dialog_edit_address"),
-                        shape = RoundedCornerShape(10.dp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = station.address,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
-
-                    OutlinedTextField(
-                        value = editPrice,
-                        onValueChange = { editPrice = it },
-                        label = { Text("Price per kWh (${getCurrencySymbol()})") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().testTag("dialog_edit_price"),
-                        shape = RoundedCornerShape(10.dp)
-                    )
-
-                    Text("Connector Type", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    
+                    // Status Badge
+                    val statusColor = if (isActive) Color(0xFF4CAF50) else Color(0xFF9E9E9E)
+                    val statusText = if (isActive) "Active" else "Paused"
+                    
+                    Surface(
+                        color = statusColor.copy(alpha = 0.1f),
+                        contentColor = statusColor,
+                        shape = RoundedCornerShape(8.dp)
                     ) {
-                        listOf("Type 2", "NACS", "CCS2", "Wall Outlet").forEach { conn ->
-                            val isSel = editConnector == conn
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (isSel) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                    .clickable { editConnector = conn }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = conn,
-                                    color = if (isSel) MaterialTheme.colorScheme.onPrimary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = editPower,
-                        onValueChange = { editPower = it },
-                        label = { Text("Power Capacity (kW)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().testTag("dialog_edit_power"),
-                        shape = RoundedCornerShape(10.dp)
-                    )
-
-                    val context = LocalContext.current
-
-                    Text("Station Location on Map", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PinDrop,
-                            contentDescription = "Map Location",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = String.format("Lat: %.5f\nLng: %.5f", editLatitude, editLongitude),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = {
-                                // Pass current coordinates to map picker
-                                navController.currentBackStackEntry?.savedStateHandle?.set("initial_latitude", editLatitude)
-                                navController.currentBackStackEntry?.savedStateHandle?.set("initial_longitude", editLongitude)
-                                navController.navigate(ChargeMateRoute.LocationPicker.route)
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.testTag("dialog_update_location_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MyLocation,
-                                contentDescription = "Change Location",
-                                modifier = Modifier.size(16.dp)
+                                    .size(8.dp)
+                                    .background(statusColor, androidx.compose.foundation.shape.CircleShape)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Update", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-
-                    Text("Station Photo", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(110.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            if (editPhotoUrl.isNotEmpty()) {
-                                coil.compose.AsyncImage(
-                                    model = editPhotoUrl,
-                                    contentDescription = "Station Image",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("No Image Selected", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-
-                    val editGalleryLauncher = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.GetContent()
-                    ) { uri: Uri? ->
-                        if (uri != null) {
-                            editPhotoUrl = uri.toString()
-                        }
-                    }
-
-                    val editCameraLauncher = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.TakePicturePreview()
-                    ) { bitmap: Bitmap? ->
-                        if (bitmap != null) {
-                            try {
-                                val file = File(context.cacheDir, "camera_edit_${System.currentTimeMillis()}.jpg")
-                                file.outputStream().use { out ->
-                                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                                }
-                                editPhotoUrl = file.toURI().toString()
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { editCameraLauncher.launch(null) },
-                            modifier = Modifier.weight(1f).height(40.dp).testTag("dialog_capture_button"),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-                        ) {
-                            Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = "Camera", modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Camera", style = MaterialTheme.typography.labelMedium)
-                        }
-
-                        Button(
-                            onClick = { editGalleryLauncher.launch("image/*") },
-                            modifier = Modifier.weight(1f).height(40.dp).testTag("dialog_gallery_button"),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-                        ) {
-                            Icon(imageVector = Icons.Default.Image, contentDescription = "Gallery", modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Gallery", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = editPhotoUrl,
-                        onValueChange = { editPhotoUrl = it },
-                        label = { Text("Or enter Photo URL / File Path") },
-                        modifier = Modifier.fillMaxWidth().testTag("dialog_edit_photo"),
-                        shape = RoundedCornerShape(10.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            viewModel.deleteStation(station.id, onResult = {
-                                editingStationId = null
-                            })
-                        },
-                        modifier = Modifier.fillMaxWidth().height(45.dp).testTag("dialog_delete_button_${station.id}"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
-                        ),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete Station", modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Delete Station", fontWeight = FontWeight.Bold)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val parsedP = editPrice.toDoubleOrNull()
-                        val parsedKw = editPower.toDoubleOrNull()
-                        if (editName.trim().isEmpty()) {
-                            showError = "Name cannot be empty"
-                        } else if (editAddress.trim().isEmpty()) {
-                            showError = "Address cannot be empty"
-                        } else if (parsedP == null || parsedP <= 0) {
-                            showError = "Please enter a valid price greater than 0"
-                        } else if (parsedKw == null || parsedKw <= 0) {
-                            showError = "Please enter a valid power greater than 0"
-                        } else {
-                            viewModel.updateStationDetails(
-                                stationId = station.id,
-                                name = editName.trim(),
-                                address = editAddress.trim(),
-                                pricePerKwh = parsedP,
-                                chargerType = editConnector,
-                                powerKw = parsedKw,
-                                imageUrl = editPhotoUrl.trim(),
-                                latitude = editLatitude,
-                                longitude = editLongitude,
-                                onResult = {
-                                    editingStationId = null
-                                }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                    },
-                    modifier = Modifier.testTag("dialog_save_button")
-                ) {
-                    Text("Save Changes")
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { editingStationId = null },
-                    modifier = Modifier.testTag("dialog_cancel_button")
-                ) {
-                    Text("Cancel")
+
+                // Toggle Switch
+                Switch(
+                    checked = isActive,
+                    onCheckedChange = { 
+                        isActive = it
+                        onToggleStatus(it)
+                    }
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Quick Stats Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Earnings",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${getCurrencySymbol()}${String.format("%.2f", earnings)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(32.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Sessions",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "$sessions",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
-        )
+            
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                TextButton(onClick = onShowQR) {
+                    Icon(Icons.Default.QrCode, contentDescription = "Show QR", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("QR Code")
+                }
+                TextButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit Station", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Edit")
+                }
+            }
+        }
     }
 }
 

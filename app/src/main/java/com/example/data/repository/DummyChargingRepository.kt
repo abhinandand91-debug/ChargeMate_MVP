@@ -332,13 +332,11 @@ class DummyChargingRepository : ChargingRepository {
 
     private val _evProfiles = mutableListOf<EVProfile>()
 
-    override fun clearAllData() {
-        _stations.value = emptyList()
-        _bookings.value = emptyList()
+        override fun clearAllData() {
+        // Retain custom user-created data for testing across logouts
+        _stations.value = synchronized(customStations) { customStations.toList() }
+        // Retain bookings and EV profiles so they survive logout
         _stationIntents.value = emptyMap()
-        synchronized(_evProfiles) {
-            _evProfiles.clear()
-        }
     }
 
     override suspend fun getEVModels(): List<EVModel> {
@@ -443,7 +441,7 @@ class DummyChargingRepository : ChargingRepository {
         }
     }
 
-    override suspend fun seedServerData(isHost: Boolean) {
+    override suspend fun seedServerData(isHost: Boolean, hostId: String?) {
         if (com.example.BuildConfig.DEBUG) {
             val baseList = listOf(
                 ChargingStation(
@@ -486,7 +484,8 @@ class DummyChargingRepository : ChargingRepository {
                     imageUrl = "https://images.unsplash.com/photo-1593941707882-a5bba14938c7?auto=format&fit=crop&w=600&q=80"
                 )
             )
-            val filteredBase = baseList.filter { !isHost || it.hostId == "host_alice84" }
+            val mappedBase = if (hostId != null) baseList.map { it.copy(hostId = hostId) } else baseList
+            val filteredBase = mappedBase.filter { !isHost || it.hostId == hostId || (hostId == null && it.hostId == "host_alice84") }
             val customFiltered = synchronized(customStations) { customStations.toList() }
             _stations.value = filteredBase + customFiltered
         } else {

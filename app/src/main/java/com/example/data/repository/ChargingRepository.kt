@@ -166,7 +166,7 @@ interface ChargingRepository {
     /**
      * Seed initial mock data representing loaded items from the backend server.
      */
-    suspend fun seedServerData(isHost: Boolean = false)
+    suspend fun seedServerData(isHost: Boolean = false, hostId: String? = null)
 
     suspend fun joinQueue(stationId: String, driverId: String, estimatedArrival: Long): Int?
     suspend fun leaveQueue(stationId: String, driverId: String): Boolean

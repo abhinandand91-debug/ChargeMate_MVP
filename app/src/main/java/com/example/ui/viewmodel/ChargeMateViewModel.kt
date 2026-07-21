@@ -222,7 +222,7 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                 if (isLive && _currentUser.value != null) {
                     launch {
                         try {
-                            repo.seedServerData(isHost = (_currentRole.value == ChargeMateRole.HOST))
+                            repo.seedServerData(isHost = (_currentRole.value == ChargeMateRole.HOST), hostId = if (_currentRole.value == ChargeMateRole.HOST) _hostId.value else null)
                         } catch (e: Exception) {
                             android.util.Log.e("ChargeMateViewModel", "Error seeding server data upon switch", e)
                             _networkError.value = "Failed to synchronize with server. Using cached data."
@@ -296,7 +296,7 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                                 ApiChargingRepository.instance.authToken = body.token ?: ""
                                 
                                 // Seed/load live server data
-                                activeRepository.seedServerData(isHost = (role == ChargeMateRole.HOST))
+                                activeRepository.seedServerData(isHost = (role == ChargeMateRole.HOST), hostId = if (role == ChargeMateRole.HOST) _hostId.value else null)
                                 
                                 if (role == ChargeMateRole.DRIVER) {
                                     loadEVData()
@@ -383,7 +383,7 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     
                     // Seed server data dynamically upon authorized login success
-                    activeRepository.seedServerData(isHost = (role == ChargeMateRole.HOST))
+                    activeRepository.seedServerData(isHost = (role == ChargeMateRole.HOST), hostId = if (role == ChargeMateRole.HOST) _hostId.value else null)
                     
                     if (role == ChargeMateRole.DRIVER) {
                         loadEVData()
@@ -482,10 +482,10 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
         latitude: Double = 18.5204,
         longitude: Double = 73.8567,
         imageUrl: String? = null,
-        onResult: (() -> Unit)? = null
+        onResult: ((String) -> Unit)? = null
     ) {
         viewModelScope.launch {
-            activeRepository.registerNewChargingStation(
+            val station = activeRepository.registerNewChargingStation(
                 hostId = _hostId.value,
                 stationName = name,
                 address = address,
@@ -497,7 +497,7 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                 longitude = longitude,
                 imageUrl = imageUrl
             )
-            onResult?.invoke()
+            onResult?.invoke(station.id)
         }
     }
 
