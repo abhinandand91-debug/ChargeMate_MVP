@@ -28,6 +28,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -80,6 +84,8 @@ fun DriverDashboardScreen(
                 Column(
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    val currentUser by viewModel.currentUser.collectAsState()
+                    val driverWalletBalance by viewModel.driverWalletBalance.collectAsState()
                     // Drawer Header
                     Column(modifier = Modifier.padding(24.dp).padding(top = 24.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -87,13 +93,15 @@ fun DriverDashboardScreen(
                                 modifier = Modifier.size(56.dp).background(Color(0xFF0F2650), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("AD", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                                val initial = currentUser?.name?.firstOrNull()?.uppercase() ?: "U"
+                                Text(initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                             }
                             Spacer(modifier = Modifier.width(16.dp))
-                            Text("Abhinandan D", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF0F2650))
+                            val dispName = currentUser?.name ?: "User"
+                            Text(dispName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF0F2650))
                         }
                         Spacer(modifier = Modifier.height(24.dp))
-                        Text("₹ 0.00", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                        Text(String.format("₹ %.2f", driverWalletBalance ?: 0.0), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
                         Text("Current Balance", style = MaterialTheme.typography.labelMedium, color = Color.Black)
                     }
                     
@@ -128,10 +136,7 @@ fun DriverDashboardScreen(
                     
                     Spacer(modifier = Modifier.weight(1f))
                     
-                    // Logo
-                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text("SYNERGY\nE MOBILITY SOLUTIONS", color = Color(0xFF1955A5), fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
+                    // Logo Removed
                 }
             }
         }
@@ -177,7 +182,7 @@ fun DriverDashboardScreen(
                     )
                     DriverTab.Sessions -> DriverActiveSessionsTab(viewModel)
                     DriverTab.Wallet -> DriverWalletTab(viewModel)
-                    DriverTab.Profile -> DriverProfileTab(viewModel, onLogout, onManageVehicles = { showProfilesManagerGlobal = true })
+                    DriverTab.Profile -> DriverProfileTab(viewModel, onLogout, onManageVehicles = { showProfilesManagerGlobal = true }, onNavigateToFavorites = onNavigateToFavorites, onNavigateToWallet = { currentTab = DriverTab.Wallet })
                     else -> {}
                 }
             }
@@ -693,10 +698,10 @@ fun StationListCard(
 }
 
 @Composable
-fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onManageVehicles: () -> Unit) {
+fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onManageVehicles: () -> Unit, onNavigateToFavorites: () -> Unit, onNavigateToWallet: () -> Unit) {
     val context = LocalContext.current
 
-    var showFavorites by remember { mutableStateOf(false) }
+
     var showAboutUs by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var showTerms by remember { mutableStateOf(false) }
@@ -704,6 +709,9 @@ fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onMan
     var showCancellation by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showPersonalDetails by remember { mutableStateOf(false) }
+    
+    val currentUser by viewModel.currentUser.collectAsState()
 
     if (showHistory) {
         AlertDialog(
@@ -715,29 +723,7 @@ fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onMan
         )
     }
 
-    if (showFavorites) {
-        val favoriteIds by viewModel.favoriteStationIds.collectAsState()
-        val allStations by viewModel.stations.collectAsState()
-        val favStations = allStations.filter { favoriteIds.contains(it.id) }
-        
-        AlertDialog(
-            onDismissRequest = { showFavorites = false },
-            containerColor = Color.White,
-            title = { Text("Favorite Stations", fontWeight = FontWeight.Bold) },
-            text = {
-                if (favStations.isEmpty()) {
-                    Text("No favorite stations yet.")
-                } else {
-                    androidx.compose.foundation.lazy.LazyColumn {
-                        items(favStations) { station ->
-                            Text(station.stationName, modifier = Modifier.padding(vertical = 8.dp), fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showFavorites = false }) { Text("Close") } }
-        )
-    }
+
     
     if (showAboutUs) {
         AlertDialog(onDismissRequest = { showAboutUs = false }, containerColor = Color.White, title = { Text("About Us", fontWeight = FontWeight.Bold) }, text = { Text("ChargeMate is your reliable companion for EV charging. We connect EV owners with a vast network of charging stations.") }, confirmButton = { TextButton(onClick = { showAboutUs = false }) { Text("Close") } })
@@ -783,7 +769,7 @@ fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onMan
         Spacer(modifier = Modifier.height(8.dp))
         ProfileCard(
             items = listOf(
-                ProfileItem("Personal Details", Icons.Default.PersonOutline, action = { android.widget.Toast.makeText(context, "Personal Details clicked", android.widget.Toast.LENGTH_SHORT).show() })
+                ProfileItem("Personal Details", Icons.Default.PersonOutline, action = { showPersonalDetails = true })
             )
         )
         
@@ -799,8 +785,8 @@ fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onMan
         ProfileCard(
             items = listOf(
                 ProfileItem("My Charging History", Icons.Default.History, action = { showHistory = true }),
-                ProfileItem("Wallet", Icons.Default.AccountBalanceWallet, action = { android.widget.Toast.makeText(context, "Wallet clicked", android.widget.Toast.LENGTH_SHORT).show() }),
-                ProfileItem("Favorites", Icons.Default.FavoriteBorder, action = { showFavorites = true }),
+                ProfileItem("Wallet", Icons.Default.AccountBalanceWallet, action = { onNavigateToWallet() }),
+                ProfileItem("Favorites", Icons.Default.FavoriteBorder, action = { onNavigateToFavorites() }),
                 ProfileItem("My Vehicles", Icons.Default.DirectionsCar, action = { onManageVehicles() }),
                 ProfileItem("About Us", Icons.Default.Info, action = { showAboutUs = true }),
                 ProfileItem("Privacy Policy", Icons.Default.Security, action = { showPrivacy = true }),
@@ -834,6 +820,163 @@ fun DriverProfileTab(viewModel: ChargeMateViewModel, onLogout: () -> Unit, onMan
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
         Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    if (showPersonalDetails) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPersonalDetails = false },
+            sheetState = sheetState,
+            containerColor = Color.White,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = "Personal Details",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F2650)
+                )
+                
+                Spacer(modifier = Modifier.height(24.dp))
+                
+                var name by remember { mutableStateOf(currentUser?.name ?: "") }
+                var email by remember { mutableStateOf(currentUser?.email ?: "") }
+                var code by remember { mutableStateOf("+91") }
+                var phone by remember { mutableStateOf("9158028269") }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFF001F4E),
+                        unfocusedBorderColor = Color.Gray,
+                        focusedLabelColor = Color(0xFF001F4E)
+                    ),
+                    singleLine = true
+                )
+                
+                Spacer(modifier = Modifier.height(16.dp))
+                
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFF001F4E),
+                        unfocusedBorderColor = Color.Gray,
+                        focusedLabelColor = Color(0xFF001F4E)
+                    ),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                )
+                
+                Spacer(modifier = Modifier.height(16.dp))
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        label = { Text("Code") },
+                        modifier = Modifier.weight(0.3f),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color(0xFF001F4E),
+                            unfocusedBorderColor = Color.Gray,
+                            focusedLabelColor = Color(0xFF001F4E)
+                        ),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                    )
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("Phone No.") },
+                        modifier = Modifier.weight(0.7f),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color(0xFF001F4E),
+                            unfocusedBorderColor = Color.Gray,
+                            focusedLabelColor = Color(0xFF001F4E)
+                        ),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                    )
+                }
+                
+                Spacer(modifier = Modifier.height(24.dp))
+                
+                // Add Tax Details (Dashed Border)
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 2f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .drawBehind {
+                            drawRoundRect(
+                                color = Color(0xFF1955A5),
+                                style = stroke,
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())
+                            )
+                        }
+                        .clickable { /* Action for tax details */ },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF1955A5))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Add Tax Details", color = Color(0xFF1955A5), fontWeight = FontWeight.Bold)
+                    }
+                }
+                
+                Spacer(modifier = Modifier.height(32.dp))
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Button(
+                        onClick = { showPersonalDetails = false },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1F5F9), contentColor = Color(0xFF64748B))
+                    ) {
+                        Text("Cancel", fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = {
+                            showPersonalDetails = false
+                            // Save action here
+                            viewModel.updateCurrentUser(name, email)
+                            android.widget.Toast.makeText(context, "Details Saved", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1955A5))
+                    ) {
+                        Text("Save", fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+                
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
     }
 
     if (showLogoutDialog) {
@@ -907,7 +1050,7 @@ fun DriverWalletTab(viewModel: ChargeMateViewModel) {
     var amountText by remember { mutableStateOf("") }
     var showTransactions by remember { mutableStateOf(false) }
     
-    val balance by viewModel.walletBalance.collectAsState()
+    val balance by viewModel.driverWalletBalance.collectAsState()
     val transactions by viewModel.walletTransactions.collectAsState()
 
     Column(
@@ -1049,7 +1192,7 @@ fun DriverWalletTab(viewModel: ChargeMateViewModel) {
                 onClick = { 
                     val amt = amountText.toFloatOrNull()
                     if (amt != null && amt > 0) {
-                        viewModel.addMoneyToWallet(amt)
+                        viewModel.topUpWallet(amt.toDouble())
                         amountText = ""
                     }
                 },

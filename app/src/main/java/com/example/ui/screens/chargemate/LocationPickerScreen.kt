@@ -34,6 +34,7 @@ import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.maps.android.compose.*
 import kotlinx.coroutines.launch
 
@@ -127,7 +128,8 @@ fun LocationPickerScreen(
                 modifier = Modifier.fillMaxSize(),
                 cameraPositionState = cameraPositionState,
                 properties = MapProperties(
-                    isMyLocationEnabled = isLocationGranted
+                    isMyLocationEnabled = false,
+                    mapStyleOptions = MapStyleOptions.loadRawResourceStyle(context, com.example.R.raw.map_style)
                 ),
                 uiSettings = MapUiSettings(
                     myLocationButtonEnabled = false, // We'll build our custom high-fidelity button

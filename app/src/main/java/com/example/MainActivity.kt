@@ -304,6 +304,7 @@ fun ChargeMateApp() {
         
                 composable(ChargeMateRoute.Wallet.route) {
             com.example.ui.screens.chargemate.WalletScreen(
+                viewModel = chargeMateViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }

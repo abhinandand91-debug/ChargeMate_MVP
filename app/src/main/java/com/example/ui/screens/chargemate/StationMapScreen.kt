@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,6 +65,7 @@ import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.maps.android.compose.*
 import kotlinx.coroutines.launch
 import android.content.pm.PackageManager
@@ -295,7 +297,8 @@ fun StationMapScreen(
                 modifier = Modifier.fillMaxSize(),
                 cameraPositionState = cameraPositionState,
                 properties = MapProperties(
-                    isMyLocationEnabled = isLocationGranted
+                    isMyLocationEnabled = false,
+                    mapStyleOptions = MapStyleOptions.loadRawResourceStyle(context, com.example.R.raw.map_style)
                 ),
                 uiSettings = MapUiSettings(
                     myLocationButtonEnabled = false,
@@ -483,7 +486,7 @@ fun StationMapScreen(
                             .testTag("map_list_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.FormatListBulleted,
+                            imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
                             contentDescription = "View List",
                             tint = MaterialTheme.colorScheme.onSecondaryContainer
                         )

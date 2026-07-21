@@ -252,7 +252,7 @@ fun LoginScreen(
 ) {
     val context = LocalContext.current
     var selectedRole by remember { mutableStateOf(ChargeMateRole.DRIVER) }
-    var email by remember { mutableStateOf(if (BuildConfig.DEBUG) "driver@chargemate.com" else "") }
+    var email by remember { mutableStateOf(if (BuildConfig.DEBUG) "driver@plugspoint.com" else "") }
     var password by remember { mutableStateOf(if (BuildConfig.DEBUG) "password" else "") }
     var passwordVisible by remember { mutableStateOf(false) }
     
@@ -310,7 +310,7 @@ fun LoginScreen(
                         onClick = { 
                             selectedRole = ChargeMateRole.DRIVER 
                             if (BuildConfig.DEBUG) {
-                                email = "driver@chargemate.com"
+                                email = "driver@plugspoint.com"
                                 password = "password"
                             }
                         },
@@ -347,7 +347,7 @@ fun LoginScreen(
                         onClick = { 
                             selectedRole = ChargeMateRole.HOST 
                             if (BuildConfig.DEBUG) {
-                                email = "host@chargemate.com"
+                                email = "host@plugspoint.com"
                                 password = "password"
                             }
                         },
@@ -394,9 +394,9 @@ fun LoginScreen(
                     placeholder = { 
                         Text(
                             if (selectedRole == ChargeMateRole.DRIVER) 
-                                "driver@chargemate.com" 
+                                "driver@plugspoint.com" 
                             else 
-                                "host@chargemate.com"
+                                "host@plugspoint.com"
                         ) 
                     },
                     leadingIcon = {
@@ -634,7 +634,7 @@ fun LoginScreen(
                 // Continue with Google Button
                 OutlinedButton(
                     onClick = {
-                        val googleEmail = if (selectedRole == ChargeMateRole.DRIVER) "google.driver@chargemate.com" else "google.host@chargemate.com"
+                        val googleEmail = if (selectedRole == ChargeMateRole.DRIVER) "google.driver@plugspoint.com" else "google.host@plugspoint.com"
                         viewModel.loginWithServer(
                             email = googleEmail,
                             password = "google_authenticated",

@@ -130,7 +130,7 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
     private val _driverId = MutableStateFlow("")
     val driverId: StateFlow<String> = _driverId.asStateFlow()
 
-    private val _driverWalletBalance = MutableStateFlow(85.50)
+    private val _driverWalletBalance = MutableStateFlow(0.00)
     val driverWalletBalance: StateFlow<Double> = _driverWalletBalance.asStateFlow()
 
     // Authenticated user state
@@ -377,7 +377,7 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                     
                     if (role == ChargeMateRole.DRIVER) {
                         _driverId.value = userId
-                        _driverWalletBalance.value = 85.50
+                        _driverWalletBalance.value = 0.00
                     } else {
                         _hostId.value = userId
                     }
@@ -399,6 +399,11 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         }
+    }
+
+    fun updateCurrentUser(name: String, email: String) {
+        val current = _currentUser.value ?: return
+        _currentUser.value = current.copy(name = name, email = email)
     }
 
     fun logout() {
@@ -602,6 +607,15 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
     fun topUpWallet(amount: Double) {
         viewModelScope.launch {
             _networkError.value = null
+            
+            val sdf = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault())
+            val date = sdf.format(java.util.Date())
+            val tx = "Added ₹$amount on $date"
+            val newTxs = _walletTransactions.value.toMutableList()
+            newTxs.add(0, tx)
+            _walletTransactions.value = newTxs
+            walletPrefs.edit().putStringSet("transactions", newTxs.toSet()).apply()
+            
             if (_useLiveServer.value) {
                 try {
                     val newBalance = activeRepository.topUpWallet(_driverId.value, amount)

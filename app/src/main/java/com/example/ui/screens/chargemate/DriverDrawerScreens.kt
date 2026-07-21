@@ -442,7 +442,8 @@ fun VehicleDetailsDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WalletScreen(onNavigateBack: () -> Unit) {
+fun WalletScreen(viewModel: com.example.ui.viewmodel.ChargeMateViewModel, onNavigateBack: () -> Unit) {
+    val driverWalletBalance by viewModel.driverWalletBalance.collectAsState()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -473,7 +474,7 @@ fun WalletScreen(onNavigateBack: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(24.dp))
             Text(
-                "Current Balance: ₹ 0.00",
+                String.format("Current Balance: ₹ %.2f", driverWalletBalance ?: 0.0),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF0F2650)

@@ -50,6 +50,17 @@ object LocationProvider {
             android.util.Log.e("LocationProvider", "Error querying standard LocationManager", e)
         }
 
+        // Quick check: if we're in the emulator and don't want AppOps errors spamming, we can return a default
+        if (android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("Emulator")) {
+            val defaultLoc = Location("mock").apply {
+                latitude = 18.5204
+                longitude = 73.8567
+                time = System.currentTimeMillis()
+            }
+            if (continuation.isActive) continuation.resume(defaultLoc)
+            return@suspendCancellableCoroutine
+        }
+        
         // 3. Fallback to Fused Location Provider Client (using the active context to ensure proper AppOps attribution)
         val fusedLocationClient = try {
             LocationServices.getFusedLocationProviderClient(context)
