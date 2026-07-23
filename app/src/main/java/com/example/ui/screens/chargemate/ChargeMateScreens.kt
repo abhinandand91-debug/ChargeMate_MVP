@@ -1647,12 +1647,13 @@ fun DriverHomeScreen(
                                             )
 
                                             // Unified Price, Distance and Availability badges always visible on the card face
-                                            Row(
+                                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                                            androidx.compose.foundation.layout.FlowRow(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(top = 4.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 // 1. Price Badge
                                                 Surface(
@@ -2760,16 +2761,16 @@ fun ChargingAmountPreviewScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Selected Charger", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(station.stationName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Selected Charger", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text(station.stationName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Station Location", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(station.address, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Station Location", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text(station.address, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                         }
 
                         HorizontalDivider()
@@ -3829,12 +3830,11 @@ fun HostHomeScreen(
             }
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFFF8FAFC))
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState()),
         ) {
             Box(
                 modifier = Modifier
@@ -3844,15 +3844,13 @@ fun HostHomeScreen(
                         color = Color(0xFF0F2650),
                         shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
                     )
-            ) {
-                // Background curve for top section
-            }
+            )
             
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .offset(y = (-60).dp)
-                    .padding(horizontal = 20.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 // Stats Card
@@ -5124,8 +5122,8 @@ fun StationPlugControlScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Station", style = MaterialTheme.typography.labelMedium)
-                                Text(station?.stationName ?: "Unknown Charger", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                Text("Station", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                                Text(station?.stationName ?: "Unknown Charger", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

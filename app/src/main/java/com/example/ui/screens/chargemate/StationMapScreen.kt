@@ -344,12 +344,8 @@ fun StationMapScreen(
                     val stationIcon = remember(isAvailable, isMapsInitialized) {
                         if (isMapsInitialized) {
                             try {
-                                val resId = if (isAvailable) {
-                                    com.example.R.drawable.ic_station_available
-                                } else {
-                                    com.example.R.drawable.ic_station_unavailable
-                                }
-                                bitmapDescriptorFromVector(context, resId)
+                                val resId = com.example.R.drawable.map_pin
+                                bitmapDescriptorFromImage(context, resId, 48, 48)
                                     ?: BitmapDescriptorFactory.defaultMarker(
                                         if (isAvailable) BitmapDescriptorFactory.HUE_AZURE 
                                         else BitmapDescriptorFactory.HUE_RED
@@ -668,7 +664,7 @@ fun StationMapScreen(
                                     }
                                 ),
                                 modifier = Modifier
-                                    .width(280.dp)
+                                    .width(320.dp)
                                     .graphicsLayer {
                                         scaleX = scaleAmount
                                         scaleY = scaleAmount
@@ -698,7 +694,7 @@ fun StationMapScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(54.dp)
+                                            .size(80.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(
                                                 if (isAvailable) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
@@ -723,84 +719,15 @@ fun StationMapScreen(
                                         }
                                     }
 
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.Top
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = station.stationName,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFF0F2650),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                if (!station.reasonBadge.isNullOrEmpty()) {
-                                                    Surface(
-                                                        color = Color(0xFFF2F4F7),
-                                                        contentColor = Color(0xFF6C727F),
-                                                        shape = RoundedCornerShape(4.dp),
-                                                        modifier = Modifier.padding(top = 2.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = station.reasonBadge ?: "",
-                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
-                                                    }
-                                                }
-                                                if (station.predictedAvailability != null) {
-                                                    val (textStr, colorScheme) = when (station.predictedAvailability) {
-                                                        "likely_free" -> Pair("Likely free", Color(0xFFE3F2FD))
-                                                        "usually_busy" -> Pair("Usually occupied at this time", Color(0xFFFFEBEE))
-                                                        else -> Pair("Might be busy", Color(0xFFF2F4F7))
-                                                    }
-                                                    val onColor = when (station.predictedAvailability) {
-                                                        "likely_free" -> Color(0xFF1565C0)
-                                                        "usually_busy" -> Color(0xFFC62828)
-                                                        else -> Color(0xFF6C727F)
-                                                    }
-                                                    Surface(
-                                                        color = colorScheme,
-                                                        contentColor = onColor,
-                                                        shape = RoundedCornerShape(4.dp),
-                                                        modifier = Modifier.padding(top = 4.dp)
-                                                    ) {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = androidx.compose.material.icons.Icons.Default.Schedule,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(12.dp).padding(end = 4.dp)
-                                                            )
-                                                            Text(
-                                                                text = textStr,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                fontWeight = FontWeight.Bold
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            val favorites by viewModel.favoriteStationIds.collectAsState()
-                                            IconButton(
-                                                onClick = { viewModel.toggleFavorite(station.id) },
-                                                modifier = Modifier.size(24.dp).testTag("favorite_button_${station.id}")
-                                            ) {
-                                                val isFavorite = favorites.contains(station.id)
-                                                Icon(
-                                                    imageVector = if (isFavorite) androidx.compose.material.icons.Icons.Default.Favorite else androidx.compose.material.icons.Icons.Default.FavoriteBorder,
-                                                    contentDescription = "Favorite",
-                                                    tint = if (isFavorite) androidx.compose.ui.graphics.Color.Red else Color(0xFF6C727F)
-                                                )
-                                            }
-                                        }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = station.stationName,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0F2650),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -884,8 +811,9 @@ fun StationMapScreen(
                     ElevatedCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(500.dp)
+                            .heightIn(max = 500.dp)
                             .padding(horizontal = 16.dp)
+                            .padding(bottom = 16.dp)
                             .testTag("selected_station_map_sheet"),
                         shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.elevatedCardColors(
@@ -893,19 +821,34 @@ fun StationMapScreen(
                         )
                     ) {
                         var showThumbsUp by remember { mutableStateOf(false) }
+                        var showSmartQueueInfoDialog by remember { mutableStateOf(false) }
                         val intentsForThisStation = stationIntents[station.id] ?: emptySet()
                         val hasMyIntent = intentsForThisStation.contains(currentDriverId)
                         val intentCount = intentsForThisStation.size
 
+                        if (showSmartQueueInfoDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showSmartQueueInfoDialog = false },
+                                title = { Text("Smart Queue", fontWeight = FontWeight.Bold) },
+                                text = { Text("The Smart Queue allows you to reserve your spot in line before arriving at the station. This feature is currently in preview, but will soon allow you to lock in your ETA and guarantee your charging spot!") },
+                                confirmButton = {
+                                    TextButton(onClick = { showSmartQueueInfoDialog = false }) {
+                                        Text("Got it")
+                                    }
+                                }
+                            )
+                        }
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .fillMaxHeight(),
+                                .wrapContentHeight(),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .fillMaxSize()
+                                    .fillMaxWidth()
+                                    .wrapContentHeight()
                                     .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -913,7 +856,7 @@ fun StationMapScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .weight(1f)
+                                        .weight(1f, fill = false)
                                         .verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
@@ -975,12 +918,31 @@ fun StationMapScreen(
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = station.stationName,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = station.stationName,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        val favorites by viewModel.favoriteStationIds.collectAsState()
+                                        IconButton(
+                                            onClick = { viewModel.toggleFavorite(station.id) },
+                                            modifier = Modifier.size(36.dp).testTag("favorite_button_${station.id}")
+                                        ) {
+                                            val isFavorite = favorites.contains(station.id)
+                                            Icon(
+                                                imageVector = if (isFavorite) androidx.compose.material.icons.Icons.Default.Favorite else androidx.compose.material.icons.Icons.Default.FavoriteBorder,
+                                                contentDescription = "Favorite",
+                                                tint = if (isFavorite) androidx.compose.ui.graphics.Color.Red else Color(0xFF6C727F)
+                                            )
+                                        }
+                                    }
                                     
                                     val isSocketType = station.chargerType.lowercase().contains("wall") || station.chargerType.lowercase().contains("socket") || station.chargerType.lowercase().contains("outlet") || station.chargerType.lowercase().contains("universal")
                                     if (isSocketType) {
@@ -1244,19 +1206,29 @@ fun StationMapScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
                                 // Specs
-                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Column {
                                         Text("POWER", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6C727F))
                                         Text("${station.powerKw} kW", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                                     }
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text("TYPE", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6C727F))
-                                        Text(station.chargerType, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = station.chargerType,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            softWrap = true
+                                        )
                                     }
                                 }
+                                
+                                Spacer(modifier = Modifier.width(8.dp))
 
                                 // Google Directions Info or Fallback
                                 Column(horizontalAlignment = Alignment.End) {
@@ -1385,9 +1357,9 @@ fun StationMapScreen(
                                 } else {
                                     Button(
                                         onClick = {
-                                            viewModel.joinQueue(station.id, System.currentTimeMillis() + 15 * 60000) // 15 min mock ETA
+                                            showSmartQueueInfoDialog = true
                                         },
-                                        modifier = Modifier.fillMaxWidth().height(40.dp).padding(bottom = 4.dp),
+                                        modifier = Modifier.fillMaxWidth().height(48.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
                                     ) {
                                         Icon(imageVector = Icons.Default.Queue, contentDescription = "Queue", modifier = Modifier.size(16.dp))
@@ -1691,6 +1663,19 @@ private fun calculateDistance(lat1: Double, lon1: Double, lat2: Double, lon2: Do
             Math.sin(lonDistance / 2) * Math.sin(lonDistance / 2)
     val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
     return r * c
+}
+
+private fun bitmapDescriptorFromImage(context: Context, resId: Int, widthDp: Int, heightDp: Int): com.google.android.gms.maps.model.BitmapDescriptor? {
+    try {
+        val density = context.resources.displayMetrics.density
+        val width = (widthDp * density).toInt()
+        val height = (heightDp * density).toInt()
+        val originalBitmap = android.graphics.BitmapFactory.decodeResource(context.resources, resId) ?: return null
+        val scaledBitmap = android.graphics.Bitmap.createScaledBitmap(originalBitmap, width, height, false)
+        return BitmapDescriptorFactory.fromBitmap(scaledBitmap)
+    } catch (e: Exception) {
+        return null
+    }
 }
 
 private fun bitmapDescriptorFromVector(context: Context, vectorResId: Int): com.google.android.gms.maps.model.BitmapDescriptor? {

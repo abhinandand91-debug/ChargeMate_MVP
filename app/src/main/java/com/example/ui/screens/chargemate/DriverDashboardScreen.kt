@@ -136,7 +136,7 @@ fun DriverDashboardScreen(
                     
                     Spacer(modifier = Modifier.weight(1f))
                     
-                    // Logo Removed
+                    com.example.ui.components.PlugsPointLogo(modifier = Modifier.padding(bottom = 24.dp).height(80.dp))
                 }
             }
         }
@@ -344,7 +344,9 @@ fun DriverMapListTab(
                                 Text(
                                     text = "Search EV Chargers nearby...",
                                     color = Color.Gray,
-                                    fontSize = 16.sp
+                                    fontSize = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             innerTextField()
@@ -1169,7 +1171,7 @@ fun DriverWalletTab(viewModel: ChargeMateViewModel) {
             
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(100, 200, 500, 1000).forEach { amt ->
                     OutlinedButton(
@@ -1177,11 +1179,12 @@ fun DriverWalletTab(viewModel: ChargeMateViewModel) {
                             val currentAmt = amountText.toIntOrNull() ?: 0
                             amountText = (currentAmt + amt).toString() 
                         },
+                        modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                         border = BorderStroke(1.dp, Color(0xFF1955A5))
                     ) {
-                        Text("+ ₹$amt", color = Color(0xFF1955A5), fontSize = 12.sp)
+                        Text("+ ₹$amt", color = Color(0xFF1955A5), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
