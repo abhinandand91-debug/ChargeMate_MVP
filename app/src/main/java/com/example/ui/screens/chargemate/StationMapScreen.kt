@@ -341,24 +341,8 @@ fun StationMapScreen(
                     }
                     val isAvailable = occupiedBooking == null
                     
-                    val stationIcon = remember(isAvailable, isMapsInitialized) {
-                        if (isMapsInitialized) {
-                            try {
-                                val resId = com.example.R.drawable.map_pin
-                                bitmapDescriptorFromImage(context, resId, 48, 48)
-                                    ?: BitmapDescriptorFactory.defaultMarker(
-                                        if (isAvailable) BitmapDescriptorFactory.HUE_AZURE 
-                                        else BitmapDescriptorFactory.HUE_RED
-                                    )
-                            } catch (e: Throwable) {
-                                null
-                            }
-                        } else {
-                            null
-                        }
-                    }
-
-                    Marker(
+                    com.google.maps.android.compose.MarkerComposable(
+                        keys = arrayOf(station.id, isAvailable),
                         state = MarkerState(position = stationLatLng),
                         title = station.stationName,
                         snippet = if (isAvailable) {
@@ -366,7 +350,6 @@ fun StationMapScreen(
                         } else {
                             getRemainingOccupiedTimeText(occupiedBooking)
                         },
-                        icon = stationIcon,
                         onClick = {
                             selectedStation = station
                             coroutineScope.launch {
@@ -374,7 +357,32 @@ fun StationMapScreen(
                             }
                             true
                         }
-                    )
+                    ) {
+                        val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition()
+                        val scale by infiniteTransition.animateFloat(
+                            initialValue = 0.9f,
+                            targetValue = 1.15f,
+                            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                animation = androidx.compose.animation.core.tween(
+                                    durationMillis = 1000, 
+                                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                                ),
+                                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                            )
+                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.map_pin),
+                                contentDescription = "Station Pin",
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    }
+                            )
+                        }
+                    }
                 }
 
                 // Draw driving route polyline if available

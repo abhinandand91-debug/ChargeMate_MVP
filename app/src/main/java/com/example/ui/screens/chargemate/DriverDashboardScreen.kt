@@ -136,7 +136,7 @@ fun DriverDashboardScreen(
                     
                     Spacer(modifier = Modifier.weight(1f))
                     
-                    com.example.ui.components.PlugsPointLogo(modifier = Modifier.padding(bottom = 24.dp).height(80.dp))
+                    com.example.ui.components.PlugsPointLogo(modifier = Modifier.padding(bottom = 24.dp).height(120.dp))
                 }
             }
         }

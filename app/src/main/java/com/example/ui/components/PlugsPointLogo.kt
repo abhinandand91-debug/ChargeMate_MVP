@@ -18,7 +18,7 @@ fun PlugsPointLogo(modifier: Modifier = Modifier) {
         Image(
             painter = painterResource(id = com.example.R.drawable.plugs_point_logo),
             contentDescription = "Plugs Point Logo",
-            modifier = Modifier.height(140.dp).fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit
         )
     }
