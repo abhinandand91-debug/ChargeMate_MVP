@@ -10,9 +10,6 @@ import com.example.data.repository.ChargingRepository
 import com.example.data.repository.DummyChargingRepository
 import com.example.data.repository.ApiChargingRepository
 import com.example.data.network.*
-import com.example.data.ocpp.Ocpp201Manager
-import com.example.data.ocpp.OcppConnectionStatus
-import com.example.data.ocpp.OcppResponse
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,7 +51,6 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
     }
 
 
-    val ocppManager = Ocpp201Manager()
 
     private val sharedPrefs: SharedPreferences = application.getSharedPreferences("chargemate_favorites", Context.MODE_PRIVATE)
 
@@ -83,7 +79,7 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     // Toggle for server-connected live testing mode vs offline local mock mode
-    private val _useLiveServer = MutableStateFlow(false)
+    private val _useLiveServer = MutableStateFlow(true)
     val useLiveServer: StateFlow<Boolean> = _useLiveServer.asStateFlow()
 
     fun setUseLiveServer(enabled: Boolean) {
@@ -252,6 +248,86 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                 || Build.PRODUCT.indexOf("simulator") != -1
     }
 
+    
+    private val _razorpayOrder = kotlinx.coroutines.flow.MutableStateFlow<com.example.data.model.chargemate.RazorpayOrderResponse?>(null)
+    val razorpayOrder: kotlinx.coroutines.flow.StateFlow<com.example.data.model.chargemate.RazorpayOrderResponse?> = _razorpayOrder.asStateFlow()
+
+    fun createRazorpayOrder(amount: Double) {
+        if (activeRepository !is com.example.data.repository.ApiChargingRepository) return
+        val authToken = (activeRepository as com.example.data.repository.ApiChargingRepository).authToken
+        viewModelScope.launch {
+            try {
+                val response = com.example.data.network.NetworkClient.apiService.createRazorpayOrder("Bearer $authToken", com.example.data.model.chargemate.RazorpayOrderRequest(amount))
+                if (response.isSuccessful) {
+                    _razorpayOrder.value = response.body()
+                } else {
+                    android.util.Log.e("Razorpay", "Failed to create order: ${response.code()}")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("Razorpay", "Exception creating order", e)
+            }
+        }
+    }
+
+    fun clearRazorpayOrder() {
+        _razorpayOrder.value = null
+    }
+
+    fun verifyRazorpayPayment(orderId: String, paymentId: String, signature: String) {
+        if (activeRepository !is com.example.data.repository.ApiChargingRepository) return
+        val authToken = (activeRepository as com.example.data.repository.ApiChargingRepository).authToken
+        viewModelScope.launch {
+            try {
+                val response = com.example.data.network.NetworkClient.apiService.verifyRazorpayPayment("Bearer $authToken", com.example.data.model.chargemate.RazorpayVerifyRequest(orderId, paymentId, signature))
+                if (response.isSuccessful) {
+                    response.body()?.walletBalance?.let { balance ->
+                        _driverWalletBalance.value = balance
+                    }
+                    android.util.Log.d("Razorpay", "Payment verified successfully")
+                } else {
+                    android.util.Log.e("Razorpay", "Failed to verify payment: ${response.code()}")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("Razorpay", "Exception verifying payment", e)
+            }
+        }
+    }
+
+    fun registerWithServer(name: String, email: String, password: String, role: ChargeMateRole, phone: String? = null, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            _isAuthenticating.value = true
+            _authError.value = null
+            try {
+                val request = com.example.data.network.RegisterRequest(
+                    name = name,
+                    email = email,
+                    password = password,
+                    role = role.name,
+                    phone = phone
+                )
+                val response = com.example.data.network.NetworkClient.apiService.register(request)
+                if (response.isSuccessful) {
+                    // Success! Now log in
+                    loginWithServer(email, password, role, onResult)
+                } else {
+                    if (response.code() == 409) {
+                        _authError.value = "Email is already registered"
+                    } else if (response.code() == 400) {
+                        _authError.value = "Missing fields"
+                    } else {
+                        _authError.value = "Registration error: ${response.code()}"
+                    }
+                    onResult(false)
+                    _isAuthenticating.value = false
+                }
+            } catch (e: Exception) {
+                _authError.value = "Network error"
+                onResult(false)
+                _isAuthenticating.value = false
+            }
+        }
+    }
+
     fun loginWithServer(email: String, password: String, role: ChargeMateRole, onResult: (Boolean) -> Unit) {
         if (email.isBlank() || password.length < 4) {
             _authError.value = "Please enter a valid email and minimum 4-digit password."
@@ -301,6 +377,9 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                                 if (role == ChargeMateRole.DRIVER) {
                                     loadEVData()
                                 }
+
+                                registerPushToken()
+                                if (role == ChargeMateRole.DRIVER) { loadWalletTransactions() }
                                 
                                 android.util.Log.d("ChargeMateViewModel", "Real backend login successful! User: ${user.name}")
                                 _isAuthenticating.value = false
@@ -406,7 +485,49 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
         _currentUser.value = current.copy(name = name, email = email)
     }
 
+    
+    private fun registerPushToken() {
+        if (activeRepository !is com.example.data.repository.ApiChargingRepository) return
+        val authToken = (activeRepository as com.example.data.repository.ApiChargingRepository).authToken
+        if (authToken.isEmpty()) return
+
+        com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+            if (task.isSuccessful) {
+                val token = task.result
+                viewModelScope.launch {
+                    try {
+                        com.example.data.network.NetworkClient.apiService.registerDeviceToken("Bearer $authToken", com.example.data.model.chargemate.DeviceTokenRequest(token))
+                        android.util.Log.d("FCM", "Push token registered after login")
+                    } catch (e: Exception) {
+                        android.util.Log.e("ChargeMateViewModel", "Failed to register push token", e)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun unregisterPushToken() {
+        if (activeRepository !is com.example.data.repository.ApiChargingRepository) return
+        val authToken = (activeRepository as com.example.data.repository.ApiChargingRepository).authToken
+        if (authToken.isEmpty()) return
+
+        com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+            if (task.isSuccessful) {
+                val token = task.result
+                viewModelScope.launch {
+                    try {
+                        com.example.data.network.NetworkClient.apiService.unregisterDeviceToken("Bearer $authToken", com.example.data.model.chargemate.DeviceTokenRequest(token))
+                        android.util.Log.d("FCM", "Push token unregistered on logout")
+                    } catch (e: Exception) {
+                        android.util.Log.e("ChargeMateViewModel", "Failed to unregister push token", e)
+                    }
+                }
+            }
+        }
+    }
+
     fun logout() {
+        unregisterPushToken()
         android.util.Log.d("ChargeMateViewModel", "Logging out user: ${_currentUser.value?.name}")
         _currentUser.value = null
         _currentRole.value = ChargeMateRole.UNDECIDED
@@ -438,27 +559,18 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
         _selectedKwh.value = kwh
     }
 
-    fun createHoldBooking(stationId: String, kwh: Double = 15.0, onResult: ((Boolean) -> Unit)? = null) {
-        viewModelScope.launch {
-            try {
-                val success = activeRepository.createHoldBooking(stationId, _driverId.value, kwh)
-                if (success) {
-                    val hb = activeRepository.bookings.value.find { 
-                        it.stationId == stationId && it.bookingStatus == "HOLD" && it.driverId == _driverId.value 
-                    }
-                    if (hb != null) {
-                        _activeBooking.value = hb
-                    }
-                }
-                onResult?.invoke(success)
-            } catch (e: Exception) {
-                android.util.Log.e("ChargeMateViewModel", "HOLD booking creation failed", e)
-                onResult?.invoke(false)
-            }
-        }
-    }
 
-    fun createBooking(stationId: String, driverId: String, kwh: Double, price: Double, onResult: (ChargingBooking) -> Unit) {
+
+    fun createBooking(
+        stationId: String,
+        driverId: String,
+        kwh: Double,
+        price: Double,
+        chargingMode: String? = null,
+        targetMinutes: Int? = null,
+        targetAmount: Double? = null,
+        onResult: (ChargingBooking) -> Unit
+    ) {
         _bookingError.value = null
         viewModelScope.launch {
             try {
@@ -466,7 +578,10 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                     driverId = driverId,
                     stationId = stationId,
                     selectedKwh = kwh,
-                    pricePerKwh = price
+                    pricePerKwh = price,
+                    chargingMode = chargingMode,
+                    targetMinutes = targetMinutes,
+                    targetAmount = targetAmount
                 )
                 _activeBooking.value = booking
                 _driverWalletBalance.value = (_driverWalletBalance.value - (kwh * price)).coerceAtLeast(0.0)
@@ -562,35 +677,7 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun approveBooking(bookingId: String) {
-        viewModelScope.launch {
-            val booking = activeRepository.bookings.value.find { it.id == bookingId }
-            if (booking != null && booking.bookingStatus == "HOLD") {
-                _driverWalletBalance.value = (_driverWalletBalance.value - booking.totalAmount).coerceAtLeast(0.0)
-            }
-            activeRepository.updateBookingStatus(bookingId, "APPROVED")
-        }
-    }
 
-    fun updateBookingAndApprove(bookingId: String, selectedKwh: Double, pricePerKwh: Double, onResult: (Boolean) -> Unit) {
-        viewModelScope.launch {
-            try {
-                val totalCost = selectedKwh * pricePerKwh
-                val success = activeRepository.updateBookingDetails(bookingId, selectedKwh, totalCost, "APPROVED")
-                if (success) {
-                    _driverWalletBalance.value = (_driverWalletBalance.value - totalCost).coerceAtLeast(0.0)
-                    val updated = activeRepository.bookings.value.find { it.id == bookingId }
-                    if (updated != null) {
-                        _activeBooking.value = updated
-                    }
-                }
-                onResult(success)
-            } catch (e: Exception) {
-                android.util.Log.e("ChargeMateViewModel", "Failed to update and approve booking", e)
-                onResult(false)
-            }
-        }
-    }
 
     fun rejectBooking(bookingId: String) {
         viewModelScope.launch {
@@ -621,6 +708,7 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                     val newBalance = activeRepository.topUpWallet(_driverId.value, amount)
                     if (newBalance != null) {
                         _driverWalletBalance.value = newBalance
+                        loadWalletTransactions()
                         android.util.Log.d("ChargeMateViewModel", "Live Wallet top-up successful: new balance = $newBalance")
                     } else {
                         android.util.Log.e("ChargeMateViewModel", "Live Wallet top-up failed or offline")
@@ -797,77 +885,6 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    // Direct Plug-and-Supply Charging States
-    private val _isPlugCharging = MutableStateFlow(false)
-    val isPlugCharging: StateFlow<Boolean> = _isPlugCharging.asStateFlow()
-
-    private val _plugChargingStationId = MutableStateFlow<String?>(null)
-    val plugChargingStationId: StateFlow<String?> = _plugChargingStationId.asStateFlow()
-
-    private val _plugChargingKwhUsage = MutableStateFlow(0.0)
-    val plugChargingKwhUsage: StateFlow<Double> = _plugChargingKwhUsage.asStateFlow()
-
-    private val _plugChargingCost = MutableStateFlow(0.0)
-    val plugChargingCost: StateFlow<Double> = _plugChargingCost.asStateFlow()
-
-    private val _plugChargingTargetKwh = MutableStateFlow(25.0)
-    val plugChargingTargetKwh: StateFlow<Double> = _plugChargingTargetKwh.asStateFlow()
-
-    fun startPlugCharging(stationId: String, targetKwh: Double) {
-        viewModelScope.launch {
-            ocppManager.connectToCsms()
-            val response = ocppManager.requestStartTransaction(stationId, "TOKEN_12345")
-            if (response is OcppResponse.Success) {
-                ocppManager.setChargingProfile(stationId, 11.0)
-            }
-        }
-        _isPlugCharging.value = true
-        _plugChargingStationId.value = stationId
-        _plugChargingKwhUsage.value = 0.0
-        _plugChargingCost.value = 0.0
-        _plugChargingTargetKwh.value = targetKwh
-        
-        // Update station availability to false on server/repository
-        activeRepository.setStationAvailability(stationId, false)
-    }
-
-    fun updatePlugChargingUsage(kwh: Double, cost: Double) {
-        _plugChargingKwhUsage.value = kwh
-        _plugChargingCost.value = cost
-    }
-
-    fun endPlugCharging(actualKwh: Double, actualCost: Double) {
-        viewModelScope.launch {
-            ocppManager.requestStopTransaction("current_tx_id")
-            ocppManager.unlockConnector(_plugChargingStationId.value ?: "", 1)
-            ocppManager.disconnect()
-        }
-        val stationId = _plugChargingStationId.value
-        _isPlugCharging.value = false
-        _plugChargingStationId.value = null
-        
-        // Deduct actual cost from wallet balance
-        _driverWalletBalance.value = (_driverWalletBalance.value - actualCost).coerceAtLeast(0.0)
-        
-        // Mark station as available again
-        if (stationId != null) {
-            try {
-                activeRepository.setStationAvailability(stationId, true)
-                // Register historical booking completed for records
-                viewModelScope.launch {
-                    val booking = activeRepository.createChargingBooking(
-                            driverId = _driverId.value,
-                            stationId = stationId,
-                            selectedKwh = actualKwh,
-                            pricePerKwh = if (actualKwh > 0) (actualCost / actualKwh) else 1.5
-                        )
-                        activeRepository.updateBookingStatus(booking.id, "COMPLETED")
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("ChargeMateViewModel", "Failed to complete plug charging on server", e)
-            }
-        }
-    }
 
     private val _activeQueueState = MutableStateFlow<List<com.example.data.model.chargemate.QueueEntry>>(emptyList())
     val activeQueueState: StateFlow<List<com.example.data.model.chargemate.QueueEntry>> = _activeQueueState.asStateFlow()
@@ -910,4 +927,40 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+
+    fun loadWalletTransactions() {
+        if (!_useLiveServer.value) return
+        val authToken = (activeRepository as? com.example.data.repository.ApiChargingRepository)?.authToken ?: return
+        if (authToken.isEmpty()) return
+
+        viewModelScope.launch {
+            try {
+                val response = com.example.data.network.NetworkClient.apiService.getWalletTransactions("Bearer $authToken")
+                val body = response.body()
+                if (response.isSuccessful && body != null) {
+                    val sdf = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault())
+                    val formatted = body.map { tx ->
+                        val parsedDate = try {
+                            java.time.OffsetDateTime.parse(tx.createdAt)
+                        } catch (e: Exception) {
+                            null
+                        }
+                        val dateStr = parsedDate?.let { sdf.format(java.util.Date.from(it.toInstant())) } ?: tx.createdAt
+                        val verb = when (tx.type) {
+                            "TOPUP" -> "Added"
+                            "BOOKING_CHARGE" -> "Charged"
+                            "REFUND" -> "Refunded"
+                            else -> tx.type
+                        }
+                        "$verb ₹${String.format("%.2f", kotlin.math.abs(tx.amount))} on $dateStr"
+                    }
+                    _walletTransactions.value = formatted
+                } else {
+                    android.util.Log.e("ChargeMateViewModel", "Failed to load wallet transactions: ${response.code()}")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ChargeMateViewModel", "Network exception loading wallet transactions", e)
+            }
+        }
+    }
 }

@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 
 object NetworkClient {
 
-    private var baseUrl = "http://10.0.2.2:3000/"
+    private var baseUrl = "https://plugspoint-backend-production.up.railway.app/"
     private var activeApiService: ChargeMateApiService? = null
     private val deviceId: String = java.util.UUID.randomUUID().toString().take(8)
 
@@ -24,10 +24,16 @@ object NetworkClient {
     }
 
     fun getActiveBaseUrl(): String = baseUrl
+    
+    fun getWebSocketUrl(bookingId: String, token: String): String {
+        val protocol = if (baseUrl.startsWith("https")) "wss" else "ws"
+        val hostPart = baseUrl.substringAfter("://").substringBeforeLast("/")
+        return "$protocol://$hostPart/ws?bookingId=$bookingId&token=$token"
+    }
 
     fun getDeviceId(): String = deviceId
 
-    private val moshi: Moshi = Moshi.Builder()
+    val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
         .build()
 
@@ -72,7 +78,7 @@ object NetworkClient {
         }
     }
 
-    private val okHttpClient: OkHttpClient by lazy {
+    val okHttpClient: OkHttpClient by lazy {
         val builder = if (com.example.BuildConfig.DEBUG) {
             getUnsafeOkHttpClient()
         } else {

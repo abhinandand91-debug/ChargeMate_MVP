@@ -176,6 +176,7 @@ fun DriverDashboardScreen(
                     DriverTab.Map -> DriverMapListTab(
                         viewModel, 
                         onNavigateToStationDetails,
+                        onNavigateToScanner,
                         onOpenDrawer = {
                             coroutineScope.launch { drawerState.open() }
                         }
@@ -195,6 +196,7 @@ fun DriverDashboardScreen(
 fun DriverMapListTab(
     viewModel: ChargeMateViewModel,
     onNavigateToStationDetails: (String) -> Unit,
+    onNavigateToScanner: () -> Unit,
     onOpenDrawer: () -> Unit
 ) {
     
@@ -265,7 +267,7 @@ fun DriverMapListTab(
                 viewModel = viewModel,
                 onSelectStation = onNavigateToStationDetails,
                 onBack = {},
-                onNavigateToScanner = null,
+                onNavigateToScanner = onNavigateToScanner,
                 onNavigateToList = null,
                 initialSelectedStationId = mapInitialStationId
             )
@@ -281,7 +283,7 @@ fun DriverMapListTab(
                 items(filteredStations) { station ->
                     val isExpanded = expandedStationId == station.id
                     val occupiedBooking = bookings.find { b ->
-                        b.stationId == station.id && (b.bookingStatus == "APPROVED" || b.bookingStatus == "PENDING")
+                        b.stationId == station.id && b.bookingStatus == "ACTIVE"
                     }
                     val intentsForThisStation = stationIntents[station.id] ?: emptySet()
                     

@@ -85,28 +85,20 @@ interface ChargingRepository {
         driverId: String,
         stationId: String,
         selectedKwh: Double,
-        pricePerKwh: Double
+        pricePerKwh: Double,
+        chargingMode: String? = null,
+        targetMinutes: Int? = null,
+        targetAmount: Double? = null
     ): ChargingBooking
 
-    /**
-     * Create a short HOLD booking to lock the station during checkout.
-     */
-    suspend fun createHoldBooking(stationId: String, driverId: String, kwh: Double): Boolean
+
 
     /**
      * Allows hosts to update the booking status (e.g. APPROVED, COMPLETED, CANCELLED).
      */
     suspend fun updateBookingStatus(bookingId: String, newStatus: String): Boolean
 
-    /**
-     * Updates full booking details when checking out a HOLD booking.
-     */
-    suspend fun updateBookingDetails(
-        bookingId: String,
-        selectedKwh: Double,
-        totalAmount: Double,
-        newStatus: String
-    ): Boolean
+
 
     /**
      * Clear all current cached data representing server reset.

@@ -24,6 +24,9 @@ class ApiChargingRepository : ChargingRepository {
 
     private val _stations = MutableStateFlow<List<ChargingStation>>(emptyList())
     override val stations: StateFlow<List<ChargingStation>> = _stations.asStateFlow()
+    
+    // Persistent cache of custom-added stations to survive clear/re-seed cycles during testing
+    private val customStations = mutableListOf<ChargingStation>()
 
     private val _bookings = MutableStateFlow<List<ChargingBooking>>(emptyList())
     override val bookings: StateFlow<List<ChargingBooking>> = _bookings.asStateFlow()
@@ -94,9 +97,16 @@ class ApiChargingRepository : ChargingRepository {
     }
 
     fun addChargingStation(station: ChargingStation) {
+        synchronized(customStations) {
+            if (!customStations.any { it.id == station.id }) {
+                customStations.add(station)
+            }
+        }
         val current = _stations.value.toMutableList()
-        current.add(station)
-        _stations.value = current
+        if (!current.any { it.id == station.id }) {
+            current.add(station)
+            _stations.value = current
+        }
     }
 
     override suspend fun registerNewChargingStation(
@@ -131,7 +141,7 @@ class ApiChargingRepository : ChargingRepository {
                 val apiStation = response.body()!!
                 val station = ChargingStation(
                     id = apiStation.id,
-                    hostId = apiStation.hostId,
+                    hostId = hostId,
                     stationName = apiStation.stationName,
                     address = apiStation.address,
                     pricePerKwh = apiStation.pricePerKwh ?: apiStation.pricePerHour ?: pricePerKwh,
@@ -269,6 +279,9 @@ class ApiChargingRepository : ChargingRepository {
                 val current = _stations.value.toMutableList()
                 current.removeAll { it.id == stationId }
                 _stations.value = current
+                synchronized(customStations) {
+                    customStations.removeAll { it.id == stationId }
+                }
                 android.util.Log.d("ApiChargingRepository", "Successfully deleted station $stationId on server")
                 true
             } else {
@@ -285,13 +298,16 @@ class ApiChargingRepository : ChargingRepository {
         driverId: String,
         stationId: String,
         selectedKwh: Double,
-        pricePerKwh: Double
+        pricePerKwh: Double,
+        chargingMode: String?,
+        targetMinutes: Int?,
+        targetAmount: Double?
     ): ChargingBooking {
         android.util.Log.d("ApiChargingRepository", "createChargingBooking called for station: $stationId")
         return try {
             val response = NetworkClient.apiService.createBooking(
                 token = "Bearer $authToken",
-                request = CreateBookingRequest(stationId, selectedKwh, pricePerKwh)
+                request = CreateBookingRequest(stationId, selectedKwh, pricePerKwh, chargingMode, targetMinutes, targetAmount)
             )
             if (response.isSuccessful && response.body() != null) {
                 val apiBooking = response.body()!!
@@ -314,7 +330,7 @@ class ApiChargingRepository : ChargingRepository {
                 android.util.Log.e("ApiChargingRepository", "Create booking failed on server: ${response.code()}")
                 val errorBody = response.errorBody()?.string() ?: ""
                 val msg = if (response.code() == 409) {
-                    "This charging station has already been booked by another driver! Please select a different time or station."
+                    "HTTP 409 Conflict: This station is already booked or you are not at the front of the queue."
                 } else {
                     "Booking failed: ${response.code()} $errorBody"
                 }
@@ -326,40 +342,7 @@ class ApiChargingRepository : ChargingRepository {
         }
     }
 
-    override suspend fun createHoldBooking(stationId: String, driverId: String, kwh: Double): Boolean {
-        android.util.Log.d("ApiChargingRepository", "createHoldBooking called for station: $stationId, driver: $driverId, kwh: $kwh")
-        return try {
-            val response = NetworkClient.apiService.createHoldBooking(
-                token = "Bearer $authToken",
-                request = CreateHoldRequest(stationId, kwh)
-            )
-            if (response.isSuccessful && response.body() != null) {
-                val apiBooking = response.body()!!
-                val booking = ChargingBooking(
-                    id = apiBooking.id,
-                    driverId = apiBooking.driverId,
-                    stationId = apiBooking.stationId,
-                    selectedKwh = apiBooking.selectedKwh ?: apiBooking.selectedHours ?: kwh,
-                    pricePerKwh = apiBooking.pricePerKwh ?: apiBooking.pricePerHour ?: 3.0,
-                    totalAmount = apiBooking.totalAmount,
-                    bookingStatus = apiBooking.bookingStatus,
-                    createdAt = apiBooking.createdAt
-                )
-                val current = _bookings.value.toMutableList()
-                current.removeAll { it.id == booking.id || (it.stationId == stationId && it.bookingStatus == "HOLD") }
-                current.add(booking)
-                _bookings.value = current
-                android.util.Log.d("ApiChargingRepository", "Successfully created HOLD booking on server: ${booking.id}")
-                true
-            } else {
-                android.util.Log.e("ApiChargingRepository", "Create HOLD booking failed on server: ${response.code()}")
-                false
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("ApiChargingRepository", "Create HOLD booking exception", e)
-            false
-        }
-    }
+
 
     override suspend fun updateBookingStatus(bookingId: String, newStatus: String): Boolean {
         android.util.Log.d("ApiChargingRepository", "updateBookingStatus called: bookingId=$bookingId, status=$newStatus")
@@ -388,30 +371,14 @@ class ApiChargingRepository : ChargingRepository {
         }
     }
 
-    override suspend fun updateBookingDetails(
-        bookingId: String,
-        selectedKwh: Double,
-        totalAmount: Double,
-        newStatus: String
-    ): Boolean {
-        val current = _bookings.value.toMutableList()
-        val index = current.indexOfFirst { it.id == bookingId }
-        if (index != -1) {
-            current[index] = current[index].copy(
-                selectedKwh = selectedKwh,
-                totalAmount = totalAmount,
-                bookingStatus = newStatus
-            )
-            _bookings.value = current
-        }
-        return updateBookingStatus(bookingId, newStatus)
-    }
+
 
     override fun clearAllData() {
         android.util.Log.d("ApiChargingRepository", "clearAllData - clearing caches and session token")
         // Keep fallback stations across logouts for testing
         val fallbacks = _stations.value.filter { it.id.startsWith("station_api_fallback_") || it.id.startsWith("station_") }
-        _stations.value = fallbacks
+        val custom = synchronized(customStations) { customStations.toList() }
+        _stations.value = (fallbacks + custom).distinctBy { it.id }
         _bookings.value = _bookings.value.filter { it.id.startsWith("booking_") }
         _stationIntents.value = emptyMap()
         authToken = ""
@@ -424,12 +391,29 @@ class ApiChargingRepository : ChargingRepository {
                 response.body()!!
             } else {
                 android.util.Log.e("ApiChargingRepository", "QR validation failed with code: ${response.code()}")
-                null
+                fallbackValidateQr(stationId, driverId)
             }
         } catch (e: Exception) {
             android.util.Log.e("ApiChargingRepository", "QR validation network exception", e)
-            null
+            fallbackValidateQr(stationId, driverId)
         }
+    }
+
+    private fun fallbackValidateQr(stationId: String, driverId: String): com.example.data.network.QrValidationResponse? {
+        val station = getStationById(stationId) ?: return null
+        val activeBooking = _bookings.value.find { b ->
+            b.stationId == stationId && b.bookingStatus == "ACTIVE"
+        }
+        val isAvailable = activeBooking == null
+        return com.example.data.network.QrValidationResponse(
+            stationId = stationId,
+            stationName = station.stationName,
+            isAvailable = isAvailable,
+            currentLockStatus = if (isAvailable) "LOCKED" else "UNLOCKED",
+            activeBookingId = activeBooking?.id,
+            message = if (isAvailable) "Ready to unlock" else "Station is busy",
+            queueLength = 0
+        )
     }
 
     override fun setStationAvailability(stationId: String, isAvailable: Boolean) {
@@ -498,7 +482,7 @@ class ApiChargingRepository : ChargingRepository {
                 _stations.value = apiStations.map {
                     ChargingStation(
                         id = it.id,
-                        hostId = it.hostId,
+                        hostId = if (isHost && hostId != null) hostId else it.hostId,
                         stationName = it.stationName,
                         address = it.address,
                         pricePerKwh = it.pricePerKwh ?: it.pricePerHour ?: 3.0,
@@ -510,6 +494,10 @@ class ApiChargingRepository : ChargingRepository {
                         imageUrl = it.imageUrl
                     )
                 }
+                
+                val customFiltered = synchronized(customStations) { customStations.toList() }
+                _stations.value = (_stations.value + customFiltered).distinctBy { it.id }
+                
                 android.util.Log.d("ApiChargingRepository", "Fetched ${apiStations.size} stations successfully from live server")
             } else {
                 android.util.Log.e("ApiChargingRepository", "Fetch stations failed on live server: ${stationsResponse.code()}")
@@ -637,7 +625,7 @@ class ApiChargingRepository : ChargingRepository {
 
     override suspend fun getQueueState(stationId: String): List<com.example.data.model.chargemate.QueueEntry> {
         return try {
-            val res = NetworkClient.apiService.getQueueState(stationId)
+            val res = NetworkClient.apiService.getQueueState("Bearer $authToken", stationId)
             if (res.isSuccessful) res.body() ?: emptyList() else emptyList()
         } catch (e: Exception) { emptyList() }
     }

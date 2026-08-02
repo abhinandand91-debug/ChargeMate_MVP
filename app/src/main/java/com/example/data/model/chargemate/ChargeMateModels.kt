@@ -76,7 +76,7 @@ data class ChargingBooking(
     val selectedKwh: Double,
     val pricePerKwh: Double,
     val totalAmount: Double = selectedKwh * pricePerKwh,
-    val bookingStatus: String = BookingStatus.PENDING.name, // Can be: PENDING, APPROVED, COMPLETED, CANCELLED, HOLD
+    val bookingStatus: String = BookingStatus.ACTIVE.name, // Can be: ACTIVE, COMPLETED, CANCELLED
     val createdAt: String? = null
 )
 
@@ -84,18 +84,16 @@ data class ChargingBooking(
  * Type-safe Enum for booking statuses to eliminate raw string errors.
  */
 enum class BookingStatus {
-    PENDING,
-    APPROVED,
+    ACTIVE,
     COMPLETED,
-    CANCELLED,
-    HOLD;
+    CANCELLED;
 
     companion object {
         fun fromString(status: String): BookingStatus {
             return try {
                 valueOf(status.uppercase())
             } catch (e: Exception) {
-                PENDING
+                CANCELLED
             }
         }
     }

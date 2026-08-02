@@ -43,13 +43,10 @@ data class UpdatePriceRequest(
 data class CreateBookingRequest(
     val stationId: String,
     val selectedKwh: Double,
-    val pricePerKwh: Double
-)
-
-@JsonClass(generateAdapter = true)
-data class CreateHoldRequest(
-    val stationId: String,
-    val selectedKwh: Double = 1.0
+    val pricePerKwh: Double,
+    val chargingMode: String? = null,
+    val targetMinutes: Int? = null,
+    val targetAmount: Double? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -87,7 +84,8 @@ data class LoginResponse(
     val user: ApiUser?,
     val driverProfile: ApiDriverProfile?,
     val hostProfile: ApiHostProfile?,
-    val message: String?
+    val message: String
+
 )
 
 @JsonClass(generateAdapter = true)
@@ -131,7 +129,7 @@ data class TopUpResponse(
     val status: String? = null,
     val userId: String? = null,
     val walletBalance: Double,
-    val message: String? = null
+    val message: String
 )
 
 @JsonClass(generateAdapter = true)
@@ -147,7 +145,8 @@ data class UpdatePriceResponse(
     val id: String,
     val pricePerKwh: Double? = null,
     val pricePerHour: Double? = null,
-    val message: String?
+    val message: String
+
 )
 
 @JsonClass(generateAdapter = true)
@@ -179,7 +178,8 @@ data class QrValidationResponse(
     val isAvailable: Boolean,
     val currentLockStatus: String,
     val activeBookingId: String? = null,
-    val message: String
+    val message: String,
+    val queueLength: Int = 0
 )
 
 @JsonClass(generateAdapter = true)
@@ -195,11 +195,48 @@ data class UpdateStationDetailsResponse(
     val imageUrl: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val message: String? = null
+    val message: String
+)
+
+@JsonClass(generateAdapter = true)
+data class RegisterRequest(
+    val name: String,
+    val email: String,
+    val password: String,
+    val role: String,
+    val phone: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class RegisterResponse(
+    val id: String,
+    val email: String,
+    val name: String,
+    val role: String,
+    val token: String?
+)
+
+@JsonClass(generateAdapter = true)
+data class ApiWalletTransaction(
+    val id: String,
+    val amount: Double,
+    val type: String,
+    val bookingId: String? = null,
+    val createdAt: String
 )
 
 // Retrofit Service Interface
 interface ChargeMateApiService {
+
+    @POST("api/v1/auth/register")
+    suspend fun register(
+        @Body request: RegisterRequest
+    ): Response<RegisterResponse>
+
+    @GET("api/v1/wallet/transactions")
+    suspend fun getWalletTransactions(
+        @Header("Authorization") token: String
+    ): Response<List<ApiWalletTransaction>>
 
     @POST("api/v1/auth/login")
     suspend fun login(
@@ -261,11 +298,7 @@ interface ChargeMateApiService {
         @Body request: CreateBookingRequest
     ): Response<ApiBooking>
 
-    @POST("api/v1/bookings/hold")
-    suspend fun createHoldBooking(
-        @Header("Authorization") token: String,
-        @Body request: CreateHoldRequest
-    ): Response<ApiBooking>
+
 
     @GET("api/v1/bookings")
     suspend fun getBookings(
@@ -333,5 +366,17 @@ interface ChargeMateApiService {
     suspend fun updateQueueEta(@Header("Authorization") auth: String, @Path("stationId") stationId: String, @Body req: com.example.data.model.chargemate.QueueRequest): Response<com.example.data.model.chargemate.QueueResponse>
 
     @GET("api/v1/queue/{stationId}")
-    suspend fun getQueueState(@Path("stationId") stationId: String): Response<List<com.example.data.model.chargemate.QueueEntry>>
+    suspend fun getQueueState(@Header("Authorization") token: String, @Path("stationId") stationId: String): Response<List<com.example.data.model.chargemate.QueueEntry>>
+
+    @POST("api/v1/notifications/device-token")
+    suspend fun registerDeviceToken(@Header("Authorization") token: String, @Body request: com.example.data.model.chargemate.DeviceTokenRequest): retrofit2.Response<Void>
+
+    @HTTP(method = "DELETE", path = "api/v1/notifications/device-token", hasBody = true)
+    suspend fun unregisterDeviceToken(@Header("Authorization") token: String, @Body request: com.example.data.model.chargemate.DeviceTokenRequest): retrofit2.Response<Void>
+
+    @POST("api/v1/payments/razorpay/order")
+    suspend fun createRazorpayOrder(@Header("Authorization") token: String, @Body request: com.example.data.model.chargemate.RazorpayOrderRequest): retrofit2.Response<com.example.data.model.chargemate.RazorpayOrderResponse>
+
+    @POST("api/v1/payments/razorpay/verify")
+    suspend fun verifyRazorpayPayment(@Header("Authorization") token: String, @Body request: com.example.data.model.chargemate.RazorpayVerifyRequest): retrofit2.Response<com.example.data.model.chargemate.RazorpayVerifyResponse>
 }

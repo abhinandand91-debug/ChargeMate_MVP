@@ -105,9 +105,7 @@ fun LocationPickerScreen(
                         val currentLatLng = LatLng(loc.latitude, loc.longitude)
                         markerLocation = currentLatLng
                         if (isGmsAvailable) {
-                            cameraPositionState.animate(
-                                CameraUpdateFactory.newLatLngZoom(currentLatLng, 15f)
-                            )
+                            cameraPositionState.position = com.google.android.gms.maps.model.CameraPosition.fromLatLngZoom(currentLatLng, 15f)
                         }
                     }
                 } catch (e: Exception) {

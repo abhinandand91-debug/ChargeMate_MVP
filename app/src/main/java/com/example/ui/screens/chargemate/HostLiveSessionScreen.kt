@@ -38,7 +38,7 @@ fun HostLiveSessionScreen(
     val myStationIds = myStations.map { it.id }.toSet()
 
     // Find if there's any active booking (APPROVED status means charging is active)
-    val activeBooking = bookings.find { myStationIds.contains(it.stationId) && it.bookingStatus == "APPROVED" }
+    val activeBooking = bookings.find { myStationIds.contains(it.stationId) && it.bookingStatus == "ACTIVE" }
     
     // Find today's completed sessions
     val todaysSessions = bookings.filter { myStationIds.contains(it.stationId) && it.bookingStatus == "COMPLETED" }

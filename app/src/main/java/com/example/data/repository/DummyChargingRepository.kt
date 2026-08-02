@@ -182,6 +182,9 @@ class DummyChargingRepository : ChargingRepository {
     override suspend fun deleteStation(stationId: String): Boolean {
         val currentList = _stations.value.toMutableList()
         val index = currentList.indexOfFirst { it.id == stationId }
+        synchronized(customStations) {
+            customStations.removeAll { it.id == stationId }
+        }
         return if (index != -1) {
             currentList.removeAt(index)
             _stations.value = currentList
@@ -198,9 +201,12 @@ class DummyChargingRepository : ChargingRepository {
         driverId: String,
         stationId: String,
         selectedKwh: Double,
-        pricePerKwh: Double
+        pricePerKwh: Double,
+        chargingMode: String?,
+        targetMinutes: Int?,
+        targetAmount: Double?
     ): ChargingBooking {
-        val isAlreadyBooked = _bookings.value.any { it.stationId == stationId && (it.bookingStatus == "PENDING" || it.bookingStatus == "APPROVED") }
+        val isAlreadyBooked = _bookings.value.any { it.stationId == stationId && (it.bookingStatus == "ACTIVE" || it.bookingStatus == "ACTIVE") }
         if (isAlreadyBooked) {
             throw java.lang.IllegalStateException("This charging station has already been booked by another driver!")
         }
@@ -214,44 +220,13 @@ class DummyChargingRepository : ChargingRepository {
             selectedKwh = selectedKwh,
             pricePerKwh = pricePerKwh,
             totalAmount = selectedKwh * pricePerKwh,
-            bookingStatus = "PENDING",
+            bookingStatus = "ACTIVE",
             createdAt = isoFormat.format(java.util.Date())
         )
         val currentBookings = _bookings.value.toMutableList()
         currentBookings.add(newBooking)
         _bookings.value = currentBookings
         return newBooking
-    }
-
-    override suspend fun createHoldBooking(stationId: String, driverId: String, kwh: Double): Boolean {
-        val currentBookings = _bookings.value.toMutableList()
-        // Remove existing hold bookings by the same driver to prevent duplicates
-        currentBookings.removeAll { it.stationId == stationId && it.bookingStatus == "HOLD" && it.driverId == driverId }
-
-        val isAlreadyBooked = currentBookings.any { 
-            it.stationId == stationId && (it.bookingStatus == "PENDING" || it.bookingStatus == "APPROVED" || it.bookingStatus == "HOLD") 
-        }
-        if (isAlreadyBooked) {
-            return false
-        }
-        val station = getStationById(stationId)
-        val rate = station?.pricePerKwh ?: 3.5
-        val isoFormat = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
-        }
-        val newBooking = ChargingBooking(
-            id = "booking_hold_${UUID.randomUUID().toString().take(6)}",
-            driverId = driverId,
-            stationId = stationId,
-            selectedKwh = kwh,
-            pricePerKwh = rate,
-            totalAmount = kwh * rate,
-            bookingStatus = "HOLD",
-            createdAt = isoFormat.format(java.util.Date())
-        )
-        currentBookings.add(newBooking)
-        _bookings.value = currentBookings
-        return true
     }
 
     /**
@@ -271,43 +246,7 @@ class DummyChargingRepository : ChargingRepository {
             val sIndex = currentStations.indexOfFirst { it.id == booking.stationId }
             if (sIndex != -1) {
                 val isAvail = when (newStatus) {
-                    "APPROVED" -> false // Active charging starts, station becomes occupied (Busy)
-                    "COMPLETED", "CANCELLED" -> true // Charging stops/locks, station becomes free again
-                    else -> currentStations[sIndex].isAvailable
-                }
-                currentStations[sIndex] = currentStations[sIndex].copy(isAvailable = isAvail)
-                _stations.value = currentStations
-            }
-            true
-        } else {
-            false
-        }
-    }
-
-    override suspend fun updateBookingDetails(
-        bookingId: String,
-        selectedKwh: Double,
-        totalAmount: Double,
-        newStatus: String
-    ): Boolean {
-        val currentBookings = _bookings.value.toMutableList()
-        val index = currentBookings.indexOfFirst { it.id == bookingId }
-        return if (index != -1) {
-            val booking = currentBookings[index]
-            val updatedBooking = booking.copy(
-                selectedKwh = selectedKwh,
-                totalAmount = totalAmount,
-                bookingStatus = newStatus
-            )
-            currentBookings[index] = updatedBooking
-            _bookings.value = currentBookings
-
-            // Automatically update station's availability
-            val currentStations = _stations.value.toMutableList()
-            val sIndex = currentStations.indexOfFirst { it.id == booking.stationId }
-            if (sIndex != -1) {
-                val isAvail = when (newStatus) {
-                    "APPROVED" -> false // Active charging starts, station becomes occupied (Busy)
+                    "ACTIVE" -> false // Active charging starts, station becomes occupied (Busy)
                     "COMPLETED", "CANCELLED" -> true // Charging stops/locks, station becomes free again
                     else -> currentStations[sIndex].isAvailable
                 }
@@ -380,32 +319,14 @@ class DummyChargingRepository : ChargingRepository {
         }
     }
 
-    private fun isBookingHoldActive(booking: ChargingBooking): Boolean {
-        if (booking.bookingStatus == "APPROVED" || booking.bookingStatus == "COMPLETED") return true
-        if (booking.bookingStatus == "HOLD" || booking.bookingStatus == "PENDING") {
-            val createdAtStr = booking.createdAt ?: return false
-            return try {
-                val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
-                    timeZone = java.util.TimeZone.getTimeZone("UTC")
-                }
-                val createdDate = format.parse(createdAtStr) ?: return false
-                val holdDuration = (1.0 * 60 * 60 * 1000L).toLong() // 1 hour checkout hold
-                val elapsed = System.currentTimeMillis() - createdDate.time
-                elapsed < holdDuration
-            } catch (e: Exception) {
-                false
-            }
-        }
-        return false
-    }
 
     override suspend fun validateQRCode(stationId: String, driverId: String): com.example.data.network.QrValidationResponse? {
         val station = getStationById(stationId) ?: return null
         val activeBooking = _bookings.value.find { b ->
             b.stationId == stationId && (
-                b.bookingStatus == "PENDING" || 
-                b.bookingStatus == "APPROVED" ||
-                (b.bookingStatus == "HOLD" && b.driverId != driverId && isBookingHoldActive(b))
+                b.bookingStatus == "ACTIVE" || 
+                b.bookingStatus == "ACTIVE" ||
+                (b.bookingStatus == "ACTIVE" && b.driverId != driverId && true)
             )
         }
         return com.example.data.network.QrValidationResponse(

@@ -335,14 +335,14 @@ fun StationMapScreen(
                     val stationLatLng = LatLng(station.latitude, station.longitude)
                     val occupiedBooking = bookings.find { b ->
                         b.stationId == station.id && (
-                            b.bookingStatus == "APPROVED" ||
-                            b.bookingStatus == "PENDING"
+                            b.bookingStatus == "ACTIVE" ||
+                            false
                         )
                     }
                     val isAvailable = occupiedBooking == null
                     
                     com.google.maps.android.compose.MarkerComposable(
-                        keys = arrayOf(station.id, isAvailable),
+                        keys = arrayOf<Any>(station.id, isAvailable),
                         state = MarkerState(position = stationLatLng),
                         title = station.stationName,
                         snippet = if (isAvailable) {
@@ -637,8 +637,8 @@ fun StationMapScreen(
 
                             val occupiedBooking = bookings.find { b ->
                                 b.stationId == station.id && (
-                                    b.bookingStatus == "APPROVED" ||
-                                    b.bookingStatus == "PENDING"
+                                    b.bookingStatus == "ACTIVE" ||
+                                    false
                                 )
                             }
                             val isAvailable = occupiedBooking == null
@@ -810,8 +810,8 @@ fun StationMapScreen(
 
                     val occupiedBooking = bookings.find { b ->
                         b.stationId == station.id && (
-                            b.bookingStatus == "APPROVED" ||
-                            b.bookingStatus == "PENDING"
+                            b.bookingStatus == "ACTIVE" ||
+                            false
                         )
                     }
                     val isAvailable = occupiedBooking == null
@@ -1363,49 +1363,55 @@ fun StationMapScreen(
                                         }
                                     }
                                 } else {
+                                    if (!isAvailable || queueState.isNotEmpty()) {
                                     Button(
                                         onClick = {
-                                            showSmartQueueInfoDialog = true
+                                            viewModel.joinQueue(station.id, System.currentTimeMillis() + 15 * 60 * 1000)
                                         },
-                                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                                     ) {
-                                        Icon(imageVector = Icons.Default.Queue, contentDescription = "Queue", modifier = Modifier.size(16.dp))
+                                        Icon(imageVector = Icons.Default.Queue, contentDescription = "Queue", modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Join Smart Queue")
+                                        Text("Join Queue", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
+                                    }
                                     }
                                 }
 
-                                // Primary "Show Intent" CTA button
-
-                                Button(
-                                    onClick = {
-                                        val intentsBefore = stationIntents[station.id] ?: emptySet()
-                                        val alreadyHas = intentsBefore.contains(currentDriverId)
-                                        viewModel.toggleIntent(station.id)
-                                        if (!alreadyHas) {
-                                            showThumbsUp = true
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                        .testTag("sheet_express_intent_full_button"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (hasMyIntent) MaterialTheme.colorScheme.secondaryContainer 
-                                                         else MaterialTheme.colorScheme.primary,
-                                        contentColor = if (hasMyIntent) MaterialTheme.colorScheme.onSecondaryContainer 
-                                                       else MaterialTheme.colorScheme.onPrimary
-                                    )
-                                ) {
-                                    val btnIcon = if (hasMyIntent) Icons.Default.CheckCircle else Icons.Default.Bolt
-                                    val btnText = if (hasMyIntent) "Intent Shown ($intentCount)" else "Show Intent to Charge ($intentCount)"
-                                    Icon(imageVector = btnIcon, contentDescription = btnText, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(btnText, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
+                                if ((myQueuePosition == 1 || (myQueuePosition == 0 && queueState.isEmpty())) && isAvailable) {
+                                    Button(
+                                        onClick = {
+                                            viewModel.toggleIntent(station.id)
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (hasMyIntent) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primary,
+                                            contentColor = if (hasMyIntent) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    ) {
+                                        val btnIcon = if (hasMyIntent) Icons.Default.CheckCircle else Icons.Default.Bolt
+                                        val btnText = if (hasMyIntent) "Intent Shown ($intentCount)" else "Show Intent to Charge ($intentCount)"
+                                        Icon(imageVector = btnIcon, contentDescription = btnText, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(btnText, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
+                                    }
                                 }
 
+                                if (myQueuePosition > 0) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.leaveQueue(station.id) },
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                                    ) {
+                                        Icon(imageVector = Icons.Default.Close, contentDescription = "Leave", modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Leave Queue", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
                                 // Secondary Navigation Button (Triggers immersive in-app guidance simulator)
                                 OutlinedButton(
                                     onClick = {
@@ -1697,30 +1703,12 @@ private fun bitmapDescriptorFromVector(context: Context, vectorResId: Int): com.
     return BitmapDescriptorFactory.fromBitmap(bitmap)
 }
 
-private fun isBookingHoldActive(booking: ChargingBooking): Boolean {
-    if (booking.bookingStatus == "APPROVED") return true
-    if (booking.bookingStatus == "HOLD" || booking.bookingStatus == "PENDING") {
-        val createdAtStr = booking.createdAt ?: return false
-        return try {
-            val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
-                timeZone = java.util.TimeZone.getTimeZone("UTC")
-            }
-            val createdDate = format.parse(createdAtStr) ?: return false
-            val holdDuration = 10 * 60 * 1000L // 10 minutes
-            val elapsed = System.currentTimeMillis() - createdDate.time
-            elapsed < holdDuration
-        } catch (e: Exception) {
-            false
-        }
-    }
-    return false
-}
 
 private fun getRemainingOccupiedTimeText(booking: ChargingBooking?): String {
     if (booking == null) return "Occupied"
     val createdAtStr = booking.createdAt ?: return "Occupied"
     
-    if (booking.bookingStatus == "HOLD" || booking.bookingStatus == "PENDING") {
+    if (booking.bookingStatus == "ACTIVE") {
         return try {
             val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
@@ -2513,8 +2501,8 @@ fun MockInteractiveMapCanvas(
 
             val occupiedBooking = bookings.find { b ->
                 b.stationId == station.id && (
-                    b.bookingStatus == "APPROVED" ||
-                    b.bookingStatus == "PENDING"
+                    b.bookingStatus == "ACTIVE" ||
+                    false
                 )
             }
             val isAvailable = occupiedBooking == null

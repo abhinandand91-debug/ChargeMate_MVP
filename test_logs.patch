@@ -1,0 +1,11 @@
+--- app/src/main/java/com/example/ui/screens/chargemate/MissingScreens.kt
++++ app/src/main/java/com/example/ui/screens/chargemate/MissingScreens.kt
+@@ -647,6 +647,8 @@
+     ) { paddingValues ->
+         val stations by viewModel.stations.collectAsState()
+         val hostStations = stations.filter { it.hostId.removePrefix("usr_") == viewModel.hostId.value.removePrefix("usr_") }
++        android.util.Log.d("HostStationListScreen", "stations count: ${stations.size}")
++        android.util.Log.d("HostStationListScreen", "hostStations count: ${hostStations.size}, viewModel.hostId: ${viewModel.hostId.value}")
+         
+         if (hostStations.isEmpty()) {
+             Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {

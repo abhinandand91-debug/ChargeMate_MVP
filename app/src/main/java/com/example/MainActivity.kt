@@ -51,15 +51,30 @@ sealed class ChargeMateRoute(val route: String) {
     object HostStationList : ChargeMateRoute("host_station_list")
     object StationMap : ChargeMateRoute("station_map")
     object LocationPicker : ChargeMateRoute("location_picker")
-    object StationPlugControl : ChargeMateRoute("station_plug_control/{stationId}") {
-        fun createRoute(stationId: String) = "station_plug_control/$stationId"
-    }
 }
 
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataListener {
+    
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    
+    override fun onPaymentSuccess(razorpayPaymentID: String?, paymentData: com.razorpay.PaymentData?) {
+        paymentData?.let {
+            com.example.ui.screens.chargemate.RazorpayResultHandler.resultFlow.tryEmit(com.example.ui.screens.chargemate.RazorpayResult.Success(it))
+        }
+    }
+
+    override fun onPaymentError(code: Int, response: String?, paymentData: com.razorpay.PaymentData?) {
+        com.example.ui.screens.chargemate.RazorpayResultHandler.resultFlow.tryEmit(com.example.ui.screens.chargemate.RazorpayResult.Error(code, response, paymentData))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.razorpay.Checkout.preload(applicationContext)
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
@@ -92,9 +107,19 @@ fun ChargeMateApp() {
         permissionLauncher.launch(permissions.toTypedArray())
     }
 
+
     val sharedPrefs = androidx.compose.runtime.remember(context) {
         context.getSharedPreferences("chargemate_prefs", android.content.Context.MODE_PRIVATE)
     }
+
+    val intent = (context as? android.app.Activity)?.intent
+    val targetStationId = intent?.getStringExtra("stationId")
+    androidx.compose.runtime.LaunchedEffect(targetStationId) {
+        if (!targetStationId.isNullOrEmpty()) {
+            navController.navigate(ChargeMateRoute.TimeSelection.createRoute(targetStationId))
+        }
+    }
+
 
     NavHost(
         navController = navController,
@@ -189,25 +214,10 @@ fun ChargeMateApp() {
             QRScannerPlaceholderScreen(
                 viewModel = chargeMateViewModel,
                 onStationScanned = { stationId ->
-                    navController.navigate(ChargeMateRoute.StationPlugControl.createRoute(stationId)) {
+                    navController.navigate(ChargeMateRoute.TimeSelection.createRoute(stationId)) {
                         popUpTo(ChargeMateRoute.QRScanner.route) { this.inclusive = true }
                     }
                 },
-                onBack = {
-                    navController.popBackStack()
-                }
-            )
-        }
-
-        // 3b. Direct Plug & Supply Plug Control Dashboard (Bypassing upfront payment details/holds)
-        composable(
-            route = ChargeMateRoute.StationPlugControl.route,
-            arguments = listOf(navArgument("stationId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val stationId = backStackEntry.arguments?.getString("stationId") ?: ""
-            StationPlugControlScreen(
-                viewModel = chargeMateViewModel,
-                stationId = stationId,
                 onBack = {
                     navController.popBackStack()
                 }
@@ -225,36 +235,12 @@ fun ChargeMateApp() {
             )
         ) { backStackEntry ->
             val stationId = backStackEntry.arguments?.getString("stationId") ?: ""
-            ChargingTimeSelectionScreen(
+            ChargingModeSelectionScreen(
                 viewModel = chargeMateViewModel,
                 stationId = stationId,
-                onNavigateToPreview = { statId, hours ->
-                    navController.navigate(ChargeMateRoute.AmountPreview.createRoute(statId, hours))
-                },
-                onBack = {
-                    navController.popBackStack()
-                }
-            )
-        }
-
-        // 5. Charging Amount Preview & Confirmation Screen
-        composable(
-            route = ChargeMateRoute.AmountPreview.route,
-            arguments = listOf(
-                navArgument("stationId") { type = NavType.StringType },
-                navArgument("hours") { type = NavType.StringType }
-            )
-        ) { backStackEntry ->
-            val stationId = backStackEntry.arguments?.getString("stationId") ?: ""
-            val hoursStr = backStackEntry.arguments?.getString("hours") ?: "1.0"
-            val hours = hoursStr.toDoubleOrNull() ?: 1.0
-            ChargingAmountPreviewScreen(
-                viewModel = chargeMateViewModel,
-                stationId = stationId,
-                hours = hours,
                 onNavigateToSummary = { bookingId ->
                     navController.navigate(ChargeMateRoute.Summary.createRoute(bookingId)) {
-                        popUpTo(ChargeMateRoute.DriverHome.route) { this.inclusive = false }
+                        popUpTo(ChargeMateRoute.StationMap.route) { this.inclusive = false }
                     }
                 },
                 onBack = {
