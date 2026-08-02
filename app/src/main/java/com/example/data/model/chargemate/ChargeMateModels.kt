@@ -43,6 +43,13 @@ data class MatchDetails(
     val reliabilityScore: Double
 )
 
+data class PendingRevision(
+    val id: String,
+    val stationName: String? = null,
+    val pricePerKwh: Double? = null,
+    val submittedAt: String? = null
+)
+
 /**
  * ChargingStation data model representing an EV charging location.
  */
@@ -59,6 +66,15 @@ data class ChargingStation(
     val latitude: Double = 18.5204,
     val longitude: Double = 73.8567,
     val imageUrl: String? = null,
+    val description: String? = null,
+    val photos: List<String> = emptyList(),
+    val amenities: List<String> = emptyList(),
+    val is24x7: Boolean = true,
+    val openTime: String? = null,
+    val closeTime: String? = null,
+    val status: String = "PUBLISHED",
+    val rejectionReason: String? = null,
+    val pendingRevision: PendingRevision? = null,
     val distance: Double? = null,
     val matchScore: Double? = null,
     val matchDetails: MatchDetails? = null,

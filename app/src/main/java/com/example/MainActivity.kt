@@ -48,6 +48,9 @@ sealed class ChargeMateRoute(val route: String) {
     object HostLiveSession : ChargeMateRoute("host_live_session")
     object HostEarnings : ChargeMateRoute("host_earnings")
     object AddStation : ChargeMateRoute("add_station_form")
+    object EditStation : ChargeMateRoute("edit_station_form/{stationId}") {
+        fun createRoute(stationId: String) = "edit_station_form/$stationId"
+    }
     object HostStationList : ChargeMateRoute("host_station_list")
     object StationMap : ChargeMateRoute("station_map")
     object LocationPicker : ChargeMateRoute("location_picker")
@@ -331,6 +334,30 @@ fun ChargeMateApp() {
             AddChargingStationScreen(
                 viewModel = chargeMateViewModel,
                 navController = navController,
+                stationId = null,
+                onNavigateToPicker = {
+                    navController.navigate(ChargeMateRoute.LocationPicker.route)
+                },
+                onSubmitSuccess = {
+                    navController.navigate(ChargeMateRoute.HostStationList.route) {
+                        popUpTo(ChargeMateRoute.HostHome.route) { this.inclusive = false }
+                    }
+                },
+                onBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        composable(
+            route = ChargeMateRoute.EditStation.route,
+            arguments = listOf(androidx.navigation.navArgument("stationId") { type = androidx.navigation.NavType.StringType })
+        ) { backStackEntry ->
+            val stationId = backStackEntry.arguments?.getString("stationId") ?: ""
+            AddChargingStationScreen(
+                viewModel = chargeMateViewModel,
+                navController = navController,
+                stationId = stationId,
                 onNavigateToPicker = {
                     navController.navigate(ChargeMateRoute.LocationPicker.route)
                 },

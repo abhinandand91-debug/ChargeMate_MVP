@@ -24,7 +24,14 @@ data class AddStationRequest(
     val powerKw: Double? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    val description: String? = null,
+    val photos: List<String>? = null,
+    val amenities: List<String>? = null,
+    val is24x7: Boolean? = null,
+    val openTime: String? = null,
+    val closeTime: String? = null,
+    val status: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -36,7 +43,15 @@ data class UpdatePriceRequest(
     val powerKw: Double? = null,
     val imageUrl: String? = null,
     val latitude: Double? = null,
-    val longitude: Double? = null
+    val longitude: Double? = null,
+    val isAvailable: Boolean? = null,
+    val description: String? = null,
+    val photos: List<String>? = null,
+    val amenities: List<String>? = null,
+    val is24x7: Boolean? = null,
+    val openTime: String? = null,
+    val closeTime: String? = null,
+    val status: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -97,6 +112,26 @@ data class ApiMatchDetails(
 )
 
 @JsonClass(generateAdapter = true)
+data class ApiPendingRevision(
+    val id: String,
+    val stationName: String? = null,
+    val description: String? = null,
+    val address: String? = null,
+    val pricePerKwh: Double? = null,
+    val chargerType: String? = null,
+    val powerKw: Double? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val imageUrl: String? = null,
+    val photos: List<String>? = null,
+    val amenities: List<String>? = null,
+    val is24x7: Boolean? = null,
+    val openTime: String? = null,
+    val closeTime: String? = null,
+    val submittedAt: String? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class ApiStation(
     val id: String,
     val hostId: String,
@@ -110,6 +145,15 @@ data class ApiStation(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val imageUrl: String? = null,
+    val description: String? = null,
+    val photos: List<String>? = null,
+    val amenities: List<String>? = null,
+    val is24x7: Boolean? = null,
+    val openTime: String? = null,
+    val closeTime: String? = null,
+    val status: String? = null,
+    val rejectionReason: String? = null,
+    val pendingRevision: ApiPendingRevision? = null,
     val distance: Double? = null,
     val matchScore: Double? = null,
     val matchDetails: ApiMatchDetails? = null,
@@ -184,18 +228,20 @@ data class QrValidationResponse(
 
 @JsonClass(generateAdapter = true)
 data class UpdateStationDetailsResponse(
-    val success: Boolean,
-    val id: String,
+    val success: Boolean? = null,
+    val id: String? = null,
     val pricePerKwh: Double? = null,
     val pricePerHour: Double? = null,
-    val stationName: String,
-    val address: String,
+    val stationName: String? = null,
+    val address: String? = null,
     val chargerType: String? = null,
     val powerKw: Double? = null,
     val imageUrl: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val message: String
+    val status: String? = null,
+    val pendingRevision: ApiPendingRevision? = null,
+    val message: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -272,6 +318,12 @@ interface ChargeMateApiService {
         @Header("Authorization") token: String,
         @Path("id") stationId: String
     ): Response<QrValidationResponse>
+
+    @PATCH("api/v1/host/stations/{id}/publish")
+    suspend fun publishStation(
+        @Header("Authorization") token: String,
+        @Path("id") stationId: String
+    ): Response<ApiStation>
 
     @POST("api/v1/host/stations")
     suspend fun registerStation(

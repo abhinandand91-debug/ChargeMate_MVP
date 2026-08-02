@@ -1678,13 +1678,13 @@ fun DriverHomeScreen(
                                             )
 
                                             // Unified Price, Distance and Availability badges always visible on the card face
-                                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                                            androidx.compose.foundation.layout.FlowRow(
+                                            Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(top = 4.dp),
+                                                    .padding(top = 4.dp)
+                                                    .horizontalScroll(rememberScrollState()),
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 // 1. Price Badge
                                                 Surface(

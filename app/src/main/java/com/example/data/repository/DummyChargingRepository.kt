@@ -107,7 +107,14 @@ class DummyChargingRepository : ChargingRepository {
         powerKw: Double,
         latitude: Double,
         longitude: Double,
-        imageUrl: String?
+        imageUrl: String?,
+        description: String?,
+        photos: List<String>,
+        amenities: List<String>,
+        is24x7: Boolean,
+        openTime: String?,
+        closeTime: String?,
+        status: String
     ): ChargingStation {
         val newStation = ChargingStation(
             id = "station_${UUID.randomUUID().toString().take(6)}",
@@ -120,7 +127,14 @@ class DummyChargingRepository : ChargingRepository {
             powerKw = powerKw,
             latitude = latitude,
             longitude = longitude,
-            imageUrl = imageUrl
+            imageUrl = imageUrl,
+            description = description,
+            photos = photos,
+            amenities = amenities,
+            is24x7 = is24x7,
+            openTime = openTime,
+            closeTime = closeTime,
+            status = status
         )
         addChargingStation(newStation)
         return newStation
@@ -156,8 +170,16 @@ class DummyChargingRepository : ChargingRepository {
         powerKw: Double,
         imageUrl: String?,
         latitude: Double,
-        longitude: Double
-    ): Boolean {
+        longitude: Double,
+        isAvailable: Boolean?,
+        description: String?,
+        photos: List<String>?,
+        amenities: List<String>?,
+        is24x7: Boolean?,
+        openTime: String?,
+        closeTime: String?,
+        status: String?
+    ): UpdateStationResult {
         val currentList = _stations.value.toMutableList()
         val index = currentList.indexOfFirst { it.id == stationId }
         return if (index != -1) {
@@ -169,14 +191,34 @@ class DummyChargingRepository : ChargingRepository {
                 powerKw = powerKw,
                 imageUrl = imageUrl,
                 latitude = latitude,
-                longitude = longitude
+                longitude = longitude,
+                isAvailable = isAvailable ?: currentList[index].isAvailable,
+                description = description ?: currentList[index].description,
+                photos = photos ?: currentList[index].photos,
+                amenities = amenities ?: currentList[index].amenities,
+                is24x7 = is24x7 ?: currentList[index].is24x7,
+                openTime = openTime ?: currentList[index].openTime,
+                closeTime = closeTime ?: currentList[index].closeTime,
+                status = status ?: currentList[index].status
             )
             currentList[index] = updatedStation
             _stations.value = currentList
-            true
+            UpdateStationResult(success = true)
         } else {
-            false
+            UpdateStationResult(success = false)
         }
+    }
+
+    override suspend fun publishStation(stationId: String): Result<ChargingStation> {
+        val currentList = _stations.value.toMutableList()
+        val index = currentList.indexOfFirst { it.id == stationId }
+        if (index != -1) {
+            val updated = currentList[index].copy(status = "PUBLISHED")
+            currentList[index] = updated
+            _stations.value = currentList
+            return Result.success(updated)
+        }
+        return Result.failure(Exception("Station not found"))
     }
 
     override suspend fun deleteStation(stationId: String): Boolean {

@@ -11,6 +11,12 @@ import kotlinx.coroutines.flow.StateFlow
  * Interface representing the repository layer for the ChargeMate application.
  * Declares all the required interactions with charging stations and booking transactions.
  */
+data class UpdateStationResult(
+    val success: Boolean,
+    val message: String? = null,
+    val pendingRevision: com.example.data.model.chargemate.PendingRevision? = null
+)
+
 interface ChargingRepository {
     /**
      * Observable stream of all charging stations.
@@ -45,7 +51,14 @@ interface ChargingRepository {
         powerKw: Double = 11.0,
         latitude: Double = 18.5204,
         longitude: Double = 73.8567,
-        imageUrl: String? = null
+        imageUrl: String? = null,
+        description: String? = null,
+        photos: List<String> = emptyList(),
+        amenities: List<String> = emptyList(),
+        is24x7: Boolean = true,
+        openTime: String? = null,
+        closeTime: String? = null,
+        status: String = "PUBLISHED"
     ): ChargingStation
 
     /**
@@ -62,6 +75,8 @@ interface ChargingRepository {
      * Delete an existing charging station.
      */
     suspend fun deleteStation(stationId: String): Boolean
+    
+    suspend fun publishStation(stationId: String): Result<ChargingStation>
 
     /**
      * Update full details of an existing charging station.
@@ -75,8 +90,16 @@ interface ChargingRepository {
         powerKw: Double,
         imageUrl: String?,
         latitude: Double,
-        longitude: Double
-    ): Boolean
+        longitude: Double,
+        isAvailable: Boolean? = null,
+        description: String? = null,
+        photos: List<String>? = null,
+        amenities: List<String>? = null,
+        is24x7: Boolean? = null,
+        openTime: String? = null,
+        closeTime: String? = null,
+        status: String? = null
+    ): UpdateStationResult
 
     /**
      * Create a brand new booking request for an EV driver.

@@ -602,6 +602,13 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
         latitude: Double = 18.5204,
         longitude: Double = 73.8567,
         imageUrl: String? = null,
+        description: String? = null,
+        photos: List<String> = emptyList(),
+        amenities: List<String> = emptyList(),
+        is24x7: Boolean = true,
+        openTime: String? = null,
+        closeTime: String? = null,
+        status: String = "PUBLISHED",
         onResult: ((String) -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -615,7 +622,14 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                 powerKw = powerKw,
                 latitude = latitude,
                 longitude = longitude,
-                imageUrl = imageUrl
+                imageUrl = imageUrl,
+                description = description,
+                photos = photos,
+                amenities = amenities,
+                is24x7 = is24x7,
+                openTime = openTime,
+                closeTime = closeTime,
+                status = status
             )
             onResult?.invoke(station.id)
         }
@@ -641,10 +655,17 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
         imageUrl: String?,
         latitude: Double,
         longitude: Double,
-        onResult: (() -> Unit)? = null
+        description: String? = null,
+        photos: List<String>? = null,
+        amenities: List<String>? = null,
+        is24x7: Boolean? = null,
+        openTime: String? = null,
+        closeTime: String? = null,
+        status: String? = null,
+        onResult: ((com.example.data.repository.UpdateStationResult) -> Unit)? = null
     ) {
         viewModelScope.launch {
-            val success = activeRepository.updateStationDetails(
+            val result = activeRepository.updateStationDetails(
                 stationId = stationId,
                 name = name,
                 address = address,
@@ -653,15 +674,30 @@ class ChargeMateViewModel(application: Application) : AndroidViewModel(applicati
                 powerKw = powerKw,
                 imageUrl = imageUrl,
                 latitude = latitude,
-                longitude = longitude
+                longitude = longitude,
+                description = description,
+                photos = photos,
+                amenities = amenities,
+                is24x7 = is24x7,
+                openTime = openTime,
+                closeTime = closeTime,
+                status = status
             )
-            if (success) {
-                // Refresh detail screen if same station is selected
-                if (_selectedStation.value?.id == stationId) {
-                    _selectedStation.value = activeRepository.getStationById(stationId)
-                }
-                onResult?.invoke()
+            if (result.success && _selectedStation.value?.id == stationId) {
+                // Refresh detail screen if same station is selected. Note: use the
+                // host-stations list refresh (seedServerData/getHostStations), not
+                // getStationById -- the generic GET /stations/{id} endpoint only
+                // returns PUBLISHED stations and does not include pendingRevision.
+                _selectedStation.value = activeRepository.stations.value.find { it.id == stationId }
             }
+            onResult?.invoke(result)
+        }
+    }
+
+    fun publishStation(stationId: String, onResult: (Result<ChargingStation>) -> Unit) {
+        viewModelScope.launch {
+            val result = activeRepository.publishStation(stationId)
+            onResult(result)
         }
     }
 

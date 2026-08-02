@@ -119,7 +119,14 @@ class ApiChargingRepository : ChargingRepository {
         powerKw: Double,
         latitude: Double,
         longitude: Double,
-        imageUrl: String?
+        imageUrl: String?,
+        description: String?,
+        photos: List<String>,
+        amenities: List<String>,
+        is24x7: Boolean,
+        openTime: String?,
+        closeTime: String?,
+        status: String
     ): ChargingStation {
         android.util.Log.d("ApiChargingRepository", "registerNewChargingStation called: $stationName")
         return try {
@@ -134,7 +141,14 @@ class ApiChargingRepository : ChargingRepository {
                     powerKw = powerKw,
                     latitude = latitude,
                     longitude = longitude,
-                    imageUrl = imageUrl
+                    imageUrl = imageUrl,
+                    description = description,
+                    photos = photos,
+                    amenities = amenities,
+                    is24x7 = is24x7,
+                    openTime = openTime,
+                    closeTime = closeTime,
+                    status = status
                 )
             )
             if (response.isSuccessful && response.body() != null) {
@@ -150,20 +164,27 @@ class ApiChargingRepository : ChargingRepository {
                     powerKw = apiStation.powerKw ?: powerKw,
                     latitude = apiStation.latitude ?: latitude,
                     longitude = apiStation.longitude ?: longitude,
-                    imageUrl = apiStation.imageUrl ?: imageUrl
+                    imageUrl = apiStation.imageUrl ?: imageUrl,
+                    description = apiStation.description,
+                    photos = apiStation.photos ?: emptyList(),
+                    amenities = apiStation.amenities ?: emptyList(),
+                    is24x7 = apiStation.is24x7 ?: true,
+                    openTime = apiStation.openTime,
+                    closeTime = apiStation.closeTime,
+                    status = apiStation.status ?: "PUBLISHED"
                 )
                 addChargingStation(station)
                 android.util.Log.d("ApiChargingRepository", "Successfully registered station with backend: ${station.id}")
                 station
             } else {
                 android.util.Log.e("ApiChargingRepository", "Register station failed on server: ${response.code()} - falling back locally")
-                val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerKwh, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl)
+                val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerKwh, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl, description, photos, amenities, is24x7, openTime, closeTime, status)
                 addChargingStation(fallback)
                 fallback
             }
         } catch (e: Exception) {
             android.util.Log.e("ApiChargingRepository", "Register station network error - falling back locally", e)
-            val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerKwh, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl)
+            val fallback = ChargingStation("station_api_fallback_${UUID.randomUUID().toString().take(6)}", hostId, stationName, address, pricePerKwh, isAvailable, chargerType, powerKw, latitude, longitude, imageUrl, description, photos, amenities, is24x7, openTime, closeTime, status)
             addChargingStation(fallback)
             fallback
         }
@@ -222,8 +243,16 @@ class ApiChargingRepository : ChargingRepository {
         powerKw: Double,
         imageUrl: String?,
         latitude: Double,
-        longitude: Double
-    ): Boolean {
+        longitude: Double,
+        isAvailable: Boolean?,
+        description: String?,
+        photos: List<String>?,
+        amenities: List<String>?,
+        is24x7: Boolean?,
+        openTime: String?,
+        closeTime: String?,
+        status: String?
+    ): UpdateStationResult {
         android.util.Log.d("ApiChargingRepository", "updateStationDetails called: stationId=$stationId")
         return try {
             val response = NetworkClient.apiService.updateStationDetails(
@@ -237,34 +266,120 @@ class ApiChargingRepository : ChargingRepository {
                     powerKw = powerKw,
                     imageUrl = imageUrl,
                     latitude = latitude,
-                    longitude = longitude
+                    longitude = longitude,
+                    isAvailable = isAvailable,
+                    description = description,
+                    photos = photos,
+                    amenities = amenities,
+                    is24x7 = is24x7,
+                    openTime = openTime,
+                    closeTime = closeTime,
+                    status = status
                 )
             )
             if (response.isSuccessful) {
+                val body = response.body()
+                val mappedRevision = body?.pendingRevision?.let { pr ->
+                    com.example.data.model.chargemate.PendingRevision(
+                        id = pr.id,
+                        stationName = pr.stationName,
+                        pricePerKwh = pr.pricePerKwh,
+                        submittedAt = pr.submittedAt
+                    )
+                }
                 val current = _stations.value.toMutableList()
                 val index = current.indexOfFirst { it.id == stationId }
                 if (index != -1) {
                     current[index] = current[index].copy(
-                        stationName = name,
-                        address = address,
-                        pricePerKwh = pricePerKwh,
-                        chargerType = chargerType,
-                        powerKw = powerKw,
-                        imageUrl = imageUrl,
-                        latitude = latitude,
-                        longitude = longitude
+                        // If this edit was queued for review (station was already
+                        // PUBLISHED), the live fields the driver sees do NOT change --
+                        // only attach the pendingRevision badge. Otherwise (station was
+                        // DRAFT/PENDING_REVIEW/REJECTED) apply the edit directly, same
+                        // as before.
+                        stationName = if (mappedRevision != null) current[index].stationName else name,
+                        address = if (mappedRevision != null) current[index].address else address,
+                        pricePerKwh = if (mappedRevision != null) current[index].pricePerKwh else pricePerKwh,
+                        chargerType = if (mappedRevision != null) current[index].chargerType else chargerType,
+                        powerKw = if (mappedRevision != null) current[index].powerKw else powerKw,
+                        imageUrl = if (mappedRevision != null) current[index].imageUrl else imageUrl,
+                        latitude = if (mappedRevision != null) current[index].latitude else latitude,
+                        longitude = if (mappedRevision != null) current[index].longitude else longitude,
+                        status = body?.status ?: current[index].status,
+                        pendingRevision = mappedRevision ?: current[index].pendingRevision
                     )
                     _stations.value = current
                 }
                 android.util.Log.d("ApiChargingRepository", "Successfully updated station details for $stationId on server")
-                true
+                UpdateStationResult(success = true, message = body?.message, pendingRevision = mappedRevision)
             } else {
                 android.util.Log.e("ApiChargingRepository", "Update station details failed on server: ${response.code()}")
-                false
+                UpdateStationResult(success = false, message = "Failed to update station")
             }
         } catch (e: Exception) {
             android.util.Log.e("ApiChargingRepository", "Update station details network exception", e)
-            false
+            UpdateStationResult(success = false, message = e.message)
+        }
+    }
+
+    override suspend fun publishStation(stationId: String): Result<ChargingStation> {
+        return try {
+            val response = NetworkClient.apiService.publishStation(
+                token = "Bearer $authToken",
+                stationId = stationId
+            )
+            if (response.isSuccessful && response.body() != null) {
+                val apiStation = response.body()!!
+                val station = ChargingStation(
+                    id = apiStation.id,
+                    hostId = apiStation.hostId,
+                    stationName = apiStation.stationName,
+                    address = apiStation.address,
+                    pricePerKwh = apiStation.pricePerKwh ?: apiStation.pricePerHour ?: 0.0,
+                    isAvailable = apiStation.isAvailable,
+                    chargerType = apiStation.chargerType ?: "Type 2",
+                    powerKw = apiStation.powerKw ?: 11.0,
+                    latitude = apiStation.latitude ?: 0.0,
+                    longitude = apiStation.longitude ?: 0.0,
+                    imageUrl = apiStation.imageUrl,
+                    description = apiStation.description,
+                    photos = apiStation.photos ?: emptyList(),
+                    amenities = apiStation.amenities ?: emptyList(),
+                    is24x7 = apiStation.is24x7 ?: true,
+                    openTime = apiStation.openTime,
+                    closeTime = apiStation.closeTime,
+                    status = apiStation.status ?: "PUBLISHED"
+                )
+                
+                // Update in memory
+                val currentList = _stations.value.toMutableList()
+                val idx = currentList.indexOfFirst { it.id == stationId }
+                if (idx != -1) {
+                    currentList[idx] = station
+                    _stations.value = currentList
+                }
+                Result.success(station)
+            } else {
+                val errorBody = response.errorBody()?.string()
+                var errMsg = "Publish failed: ${response.code()}"
+                try {
+                    if (errorBody != null) {
+                        val json = org.json.JSONObject(errorBody)
+                        if (json.has("missing")) {
+                            val missing = json.getJSONArray("missing")
+                            val missingList = mutableListOf<String>()
+                            for (i in 0 until missing.length()) {
+                                missingList.add(missing.getString(i))
+                            }
+                            errMsg = "Missing required fields: ${missingList.joinToString(", ")}"
+                        } else if (json.has("error")) {
+                            errMsg = json.getString("error")
+                        }
+                    }
+                } catch (e: Exception) {}
+                Result.failure(Exception(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -491,7 +606,23 @@ class ApiChargingRepository : ChargingRepository {
                         powerKw = it.powerKw ?: 11.0,
                         latitude = it.latitude ?: 18.5204,
                         longitude = it.longitude ?: 73.8567,
-                        imageUrl = it.imageUrl
+                        imageUrl = it.imageUrl,
+                        description = it.description,
+                        photos = it.photos ?: emptyList(),
+                        amenities = it.amenities ?: emptyList(),
+                        is24x7 = it.is24x7 ?: true,
+                        openTime = it.openTime,
+                        closeTime = it.closeTime,
+                        status = it.status ?: "PUBLISHED",
+                        rejectionReason = it.rejectionReason,
+                        pendingRevision = it.pendingRevision?.let { pr ->
+                            com.example.data.model.chargemate.PendingRevision(
+                                id = pr.id,
+                                stationName = pr.stationName,
+                                pricePerKwh = pr.pricePerKwh,
+                                submittedAt = pr.submittedAt
+                            )
+                        }
                     )
                 }
                 

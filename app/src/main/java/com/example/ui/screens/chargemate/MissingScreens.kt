@@ -524,29 +524,45 @@ fun HostActionCard(
         }
     }
 }
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AddChargingStationScreen(
     viewModel: ChargeMateViewModel,
     navController: androidx.navigation.NavController,
+    stationId: String? = null,
     onNavigateToPicker: () -> Unit,
     onSubmitSuccess: () -> Unit,
     onBack: () -> Unit
 ) {
-    var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    var address by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    var priceStr by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val station = remember(stationId) { 
+        if (stationId != null) viewModel.stations.value.find { it.id == stationId } else null 
+    }
+
+    var name by androidx.compose.runtime.saveable.rememberSaveable(stationId) { mutableStateOf(station?.stationName ?: "") }
+    var address by androidx.compose.runtime.saveable.rememberSaveable(stationId) { mutableStateOf(station?.address ?: "") }
+    var priceStr by androidx.compose.runtime.saveable.rememberSaveable(stationId) { mutableStateOf(station?.pricePerKwh?.toString() ?: "") }
+    var description by androidx.compose.runtime.saveable.rememberSaveable(stationId) { mutableStateOf(station?.description ?: "") }
+    
+    val allAmenities = listOf("Parking", "Restroom", "Waiting Area", "Security/CCTV", "Covered", "Food Nearby", "WiFi")
+    var selectedAmenities by androidx.compose.runtime.remember(stationId) { mutableStateOf(station?.amenities?.toSet() ?: setOf<String>()) }
+    
+    var is24x7 by androidx.compose.runtime.saveable.rememberSaveable(stationId) { mutableStateOf(station?.is24x7 ?: true) }
+    var openTime by androidx.compose.runtime.saveable.rememberSaveable(stationId) { mutableStateOf(station?.openTime ?: "09:00") }
+    var closeTime by androidx.compose.runtime.saveable.rememberSaveable(stationId) { mutableStateOf(station?.closeTime ?: "18:00") }
     
     val savedStateHandle = navController.currentBackStackEntry?.savedStateHandle
     val lat by savedStateHandle?.getStateFlow<Double?>("selected_latitude", null)?.collectAsState() ?: remember { mutableStateOf(null as Double?) }
     val lng by savedStateHandle?.getStateFlow<Double?>("selected_longitude", null)?.collectAsState() ?: remember { mutableStateOf(null as Double?) }
+    
+    var finalLat by remember(lat, station) { mutableStateOf(lat ?: station?.latitude ?: 0.0) }
+    var finalLng by remember(lng, station) { mutableStateOf(lng ?: station?.longitude ?: 0.0) }
     
     val context = LocalContext.current
 
     Scaffold(
         topBar = {
             androidx.compose.material3.TopAppBar(
-                title = { Text("Add New Station") },
+                title = { Text(if (stationId != null) "Edit Station" else "Add New Station") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 }
@@ -581,6 +597,67 @@ fun AddChargingStationScreen(
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()
             )
+            androidx.compose.material3.OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("Finding Instructions (e.g., Gate 2, left)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            
+            // Amenities
+            Text("Amenities", style = MaterialTheme.typography.labelLarge)
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item { Spacer(modifier = Modifier.width(4.dp)) }
+                items(allAmenities.size) { index ->
+                    val amenity = allAmenities[index]
+                    androidx.compose.material3.FilterChip(
+                        selected = selectedAmenities.contains(amenity),
+                        onClick = {
+                            selectedAmenities = if (selectedAmenities.contains(amenity)) {
+                                selectedAmenities - amenity
+                            } else {
+                                selectedAmenities + amenity
+                            }
+                        },
+                        label = { Text(amenity) }
+                    )
+                }
+            }
+            
+            // Operating Hours
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Available 24/7", modifier = Modifier.weight(1f))
+                androidx.compose.material3.Switch(checked = is24x7, onCheckedChange = { is24x7 = it })
+            }
+            
+            if (!is24x7) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = openTime,
+                        onValueChange = { openTime = it },
+                        label = { Text("Open (HH:mm)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = closeTime,
+                        onValueChange = { closeTime = it },
+                        label = { Text("Close (HH:mm)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            
+            // Photos (Coming Soon)
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Image, contentDescription = "Photos")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Photo uploads coming soon! (Awaiting backend storage support)", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             
             if (lat != null && lng != null) {
                 Text("Selected Location: Lat: %.4f, Lng: %.4f".format(lat, lng), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -601,26 +678,62 @@ fun AddChargingStationScreen(
             Spacer(modifier = Modifier.weight(1f))
             Button(
                 onClick = {
-                    if (name.isBlank() || address.isBlank() || priceStr.isBlank() || lat == null || lng == null) {
-                        Toast.makeText(context, "Please fill all details and pick a location", Toast.LENGTH_SHORT).show()
+                    if (name.isBlank() || address.isBlank() || priceStr.isBlank()) {
+                        Toast.makeText(context, "Please fill required details", Toast.LENGTH_SHORT).show()
                     } else {
                         val price = priceStr.toDoubleOrNull() ?: 0.0
-                        viewModel.addStation(
-                            name = name,
-                            address = address,
-                            pricePerKwh = price,
-                            latitude = lat!!,
-                            longitude = lng!!,
-                            onResult = {
-                                onSubmitSuccess()
-                            }
-                        )
+                        if (stationId != null) {
+                            viewModel.updateStationDetails(
+                                stationId = stationId,
+                                name = name,
+                                address = address,
+                                pricePerKwh = price,
+                                chargerType = station?.chargerType ?: "Type 2",
+                                powerKw = station?.powerKw ?: 11.0,
+                                imageUrl = station?.imageUrl,
+                                latitude = finalLat,
+                                longitude = finalLng,
+                                description = description.takeIf { it.isNotBlank() },
+                                photos = station?.photos,
+                                amenities = selectedAmenities.toList(),
+                                is24x7 = is24x7,
+                                openTime = if (is24x7) null else openTime,
+                                closeTime = if (is24x7) null else closeTime,
+                                status = null, // Let the backend decide -- editing a live station queues a review, it does not reset it to draft
+                                onResult = { result ->
+                                    Toast.makeText(
+                                        context,
+                                        result.message ?: "Station updated.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    if (result.success) onSubmitSuccess()
+                                }
+                            )
+                        } else {
+                            viewModel.addStation(
+                                name = name,
+                                address = address,
+                                pricePerKwh = price,
+                                latitude = finalLat,
+                                longitude = finalLng,
+                                description = description.takeIf { it.isNotBlank() },
+                                photos = emptyList(), // Backend upload pending
+                                amenities = selectedAmenities.toList(),
+                                is24x7 = is24x7,
+                                openTime = if (is24x7) null else openTime,
+                                closeTime = if (is24x7) null else closeTime,
+                                status = "DRAFT",
+                                onResult = {
+                                    onSubmitSuccess()
+                                }
+                            )
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Submit & Add Station")
+                Text(if (stationId != null) "Update Station" else "Submit & Add Station")
             }
         }
     }
@@ -670,15 +783,77 @@ fun HostStationListScreen(
                             Text(station.address, style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                     Text("Price: $${station.pricePerKwh}/kWh", style = MaterialTheme.typography.labelMedium)
-                                    Text(if (station.isAvailable) "Available" else "Occupied", color = if (station.isAvailable) Color(0xFF4CAF50) else Color(0xFFF44336), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                    val statusText = when (station.status) {
+                                        "DRAFT" -> "Draft"
+                                        "PENDING_REVIEW" -> "Under Review"
+                                        "REJECTED" -> "Rejected"
+                                        else -> if (station.isAvailable) "Live" else "Unavailable"
+                                    }
+                                    val statusColor = when (station.status) {
+                                        "DRAFT" -> Color.Gray
+                                        "PENDING_REVIEW" -> Color(0xFFFF9800)
+                                        "REJECTED" -> Color(0xFFF44336)
+                                        else -> if (station.isAvailable) Color(0xFF4CAF50) else Color(0xFFF44336)
+                                    }
+                                    Text(statusText, color = statusColor, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+
+                                    if (station.status == "REJECTED" && !station.rejectionReason.isNullOrBlank()) {
+                                        Text(
+                                            "Not approved: ${station.rejectionReason}",
+                                            color = Color(0xFFF44336),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+
+                                    if (station.status == "PUBLISHED" && station.pendingRevision != null) {
+                                        Text(
+                                            "Edit pending review",
+                                            color = Color(0xFFFF9800),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    onClick = { viewModel.deleteStation(station.id) },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete Station", tint = MaterialTheme.colorScheme.error)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Button(
+                                        onClick = { navController.navigate("edit_station_form/${station.id}") },
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    ) {
+                                        Text("Edit")
+                                    }
+                                    if (station.status == "DRAFT" || station.status == "REJECTED") {
+                                        val canPublish = station.stationName.isNotBlank() &&
+                                                         station.address.isNotBlank() &&
+                                                         station.chargerType.isNotBlank() &&
+                                                         station.powerKw > 0.0 &&
+                                                         station.pricePerKwh > 0.0 &&
+                                                         station.latitude != 0.0 &&
+                                                         station.longitude != 0.0
+                                        
+                                        val context = LocalContext.current
+                                        Button(
+                                            onClick = {
+                                                viewModel.publishStation(station.id) { result ->
+                                                    result.onSuccess {
+                                                        Toast.makeText(context, "Station submitted for review!", Toast.LENGTH_SHORT).show()
+                                                    }.onFailure { err ->
+                                                        Toast.makeText(context, err.message ?: "Failed to publish", Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            },
+                                            enabled = canPublish,
+                                            modifier = Modifier.padding(end = 8.dp)
+                                        ) {
+                                            Text("Submit for Review")
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.deleteStation(station.id) },
+                                        modifier = Modifier.size(36.dp).align(Alignment.CenterVertically)
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Station", tint = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
                         }
